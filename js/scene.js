@@ -133,6 +133,7 @@ export function createScene(container) {
   controls.enablePan = false;
   controls.enableZoom = false;
 
+  let fogScale = 1; // keep the board out of the haze when the camera has to back off (portrait)
   function fitCameraToBoard() {
     const aspect = window.innerWidth / window.innerHeight;
     camera.aspect = aspect;
@@ -140,12 +141,19 @@ export function createScene(container) {
 
     // Scale camera distance tightly so the 10x10 board fills the viewport between the slim top/bottom bars
     // On short landscape screens the HUD bars eat a big share of the height, so pull back a little.
-    const shortPad = window.innerHeight < 480 ? 1.12 : 1;
-    const scale = (aspect < 1.15 ? 1.15 / Math.max(aspect, 0.55) : 1.0) * shortPad;
-    const baseY = 21 * scale;
-    const baseZ = 17.5 * scale;
+    const shortPad = window.innerHeight < 480 ? 1.22 : 1;
+    // Portrait is width-limited: the lower camera brings the board edges closer, so back off a little more.
+    const scale = (aspect < 1.15 ? (1.15 / Math.max(aspect, 0.55)) * 1.14 : 1.0) * shortPad;
+    // Lower, closer camera (~40 deg) so enemies show their faces/bodies instead of the tops of their heads.
+    const baseY = 16 * scale;
+    const baseZ = 19 * scale;
     const targetZ = aspect < 1.0 ? 1.2 * scale : 0.8;
 
+    fogScale = Math.max(1, scale);
+    if (scene.fog && scene.fog.isFog) {
+      scene.fog.near = 38 * fogScale;
+      scene.fog.far = 82 * fogScale;
+    }
     camera.position.set(0, baseY, baseZ);
     controls.target.set(0, 0, targetZ);
     controls.update();
@@ -254,7 +262,7 @@ export function createScene(container) {
 
     if (scene.background && scene.background.isTexture) scene.background.dispose();
     scene.background = createSkyTexture(cfg.colors.skyTop, cfg.colors.skyBottom);
-    scene.fog = new THREE.Fog(cfg.colors.fog, 38, 82);
+    scene.fog = new THREE.Fog(cfg.colors.fog, 38 * fogScale, 82 * fogScale);
 
     // Free the previous map's GPU resources; removing alone left ~300 geometries behind per switch.
     while (mapGroup.children.length > 0) {
