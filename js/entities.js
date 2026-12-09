@@ -157,6 +157,11 @@ export const TOWER_CONFIG = {
   cannon:    { name: '砲彈塔', cost: 120, range: 5.0, cooldown: 1.8,  damage: 70, splash: 2.8, color: 0x334155, projColor: 0xff6b35 },
 };
 
+// Balance knobs: upgrading must beat simply stacking more level-1 towers.
+const UPGRADE_DMG_MULT = 1.6;
+const UPGRADE_CD_MULT = 0.85;
+const LATE_HP_QUAD = 18;
+
 const MARKER_GEO = new THREE.CylinderGeometry(0.92, 0.98, 0.1, 28);
 MARKER_GEO.userData.shared = true;
 const MARKER_MATS = {};
@@ -298,9 +303,9 @@ export class Tower {
     if (this.level >= this.maxLevel) return false;
     this.level += 1;
     this.totalSpent += costPaid;
-    this.config.damage = Math.round(this.config.damage * 1.45);
+    this.config.damage = Math.round(this.config.damage * UPGRADE_DMG_MULT);
     this.config.range = +(this.config.range + 0.8).toFixed(1);
-    this.config.cooldown = +(this.config.cooldown * 0.88).toFixed(2);
+    this.config.cooldown = +(this.config.cooldown * UPGRADE_CD_MULT).toFixed(2);
 
     // Visual upgrade: grow a bit, Lv2 gets a blue halo, Lv3 adds a gold halo + orbiting stars
     this.baseScale = 1 + (this.level - 1) * 0.14;
@@ -962,7 +967,7 @@ export class Enemy {
 
     // Late waves ramp up faster than linearly (after wave 5 the extra term grows with the square).
     const late = Math.max(0, wave - 5);
-    const baseHp = 45 + wave * 22 + late * late * 8;
+    const baseHp = 45 + wave * 22 + late * late * LATE_HP_QUAD;
     const baseSpd = 2.2 + Math.min(wave * 0.14, 1.4);
 
     if (kind === 'runner') {
