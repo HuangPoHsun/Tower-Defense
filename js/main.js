@@ -180,6 +180,11 @@ function selectPlacedTower(tower) {
     btnUpgGold.innerHTML = `${I('star')} 已滿級`;
     btnUpgGold.disabled = true;
     btnUpgQuiz.classList.add('hidden');
+  } else if (tower.upgradeLocked) {
+    btnUpgGold.innerHTML = `${I('lock')} 無法再升級`;
+    btnUpgGold.disabled = true;
+    btnUpgQuiz.classList.add('hidden');
+    upgStats.innerHTML += `<br><span class="upg-warn">${I('lock')} 升級挑戰連續答錯兩次，這座塔不能再升級</span>`;
   } else {
     const halfCost = Math.round(upgCost / 2);
     btnUpgGold.innerHTML = `${I('arrowUp')} 升級 (${I('coin')} ${upgCost})`;
@@ -187,6 +192,9 @@ function selectPlacedTower(tower) {
     btnUpgQuiz.classList.remove('hidden');
     btnUpgQuiz.innerHTML = `${I('bulb')} 答題半價 (${I('coin')} ${halfCost})`;
     btnUpgQuiz.disabled = state.gold < halfCost;
+    if (tower.upgradeFails === 1) {
+      upgStats.innerHTML += `<br><span class="upg-warn">${I('alert')} 再答錯 1 次，這座塔就不能再升級</span>`;
+    }
   }
   btnUpgSell.innerHTML = `${I('tag')} 拆除 (+${tower.getSellValue()})`;
   upgradePanel.classList.remove('hidden');
@@ -202,7 +210,7 @@ function selectPlacedTower(tower) {
 btnUpgGold.addEventListener('click', () => {
   if (!selectedPlacedTower) return;
   const cost = selectedPlacedTower.getUpgradeCost();
-  if (cost === null || state.gold < cost) return;
+  if (cost === null || state.gold < cost || selectedPlacedTower.upgradeLocked) return;
   state.gold -= cost;
   selectedPlacedTower.upgrade(cost);
   updateHUD();
@@ -212,7 +220,7 @@ btnUpgGold.addEventListener('click', () => {
 btnUpgQuiz.addEventListener('click', () => {
   if (!selectedPlacedTower) return;
   const cost = selectedPlacedTower.getUpgradeCost();
-  if (cost === null) return;
+  if (cost === null || selectedPlacedTower.upgradeLocked) return;
   const halfCost = Math.round(cost / 2);
   if (state.gold < halfCost) return;
   const towerRef = selectedPlacedTower;
@@ -220,13 +228,22 @@ btnUpgQuiz.addEventListener('click', () => {
     badge: `${I('arrowUp')} ${towerRef.baseConfig.name}半價升級挑戰`,
     successMsg: `${I('sparkles')} 答對了！半價升級成功！`,
     onResult: (isCorrect) => {
-      if (isCorrect && state.gold >= halfCost && towerRef.level < towerRef.maxLevel) {
-        state.gold -= halfCost;
-        state.correctCount += 1;
-        towerRef.upgrade(halfCost);
-        updateHUD();
-        selectPlacedTower(towerRef);
+      if (isCorrect) {
+        towerRef.upgradeFails = 0;
+        if (state.gold >= halfCost && towerRef.level < towerRef.maxLevel) {
+          state.gold -= halfCost;
+          state.correctCount += 1;
+          towerRef.upgrade(halfCost);
+          updateHUD();
+        }
+      } else {
+        towerRef.upgradeFails += 1;
+        if (towerRef.upgradeFails >= 2) {
+          towerRef.upgradeLocked = true;
+          showToast(`${I('lock')} 連續答錯兩次，${towerRef.baseConfig.name}不能再升級了`, 2600);
+        }
       }
+      if (selectedPlacedTower === towerRef) selectPlacedTower(towerRef);
     },
   });
 });
