@@ -154,6 +154,8 @@ export class MultiplicationQuiz {
       this.optionsEl.appendChild(btn);
     });
 
+    const card = this.modal.querySelector('.quiz-card');
+    if (card) card.classList.remove('ok', 'bad');
     this.modal.classList.remove('hidden');
   }
 
@@ -172,6 +174,8 @@ export class MultiplicationQuiz {
     this.skill.set(key, sk);
     this.stats.total += 1;
     if (isCorrect) this.stats.correct += 1;
+    const card = this.modal.querySelector('.quiz-card');
+    if (card) card.classList.add(isCorrect ? 'ok' : 'bad');
     if (isCorrect) {
       btn.classList.add('correct');
       sound.playCorrect();

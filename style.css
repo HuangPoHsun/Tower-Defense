@@ -483,7 +483,30 @@ body {
 }
 .float-text.dmg { font-size: 16px; color: #fff7ed; }
 .float-text.gold { font-size: 20px; color: #fde047; }
-.float-text.gold::before { content: "🪙 "; font-size: 0.85em; }
+.float-text.gold::before {
+  content: "";
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-right: 0.25em;
+  border-radius: 50%;
+  background: #f59e0b;
+  border: 2px solid #fde68a;
+  vertical-align: -0.05em;
+}
+.float-text.dmg.big { font-size: 26px; color: #fde047; -webkit-text-stroke: 4px rgba(124, 45, 18, 0.85); }
+.fly-coin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fef9c3, #facc15 55%, #d97706);
+  border: 2px solid #b45309;
+  box-shadow: 0 0 8px rgba(250, 204, 21, 0.8);
+  will-change: transform, opacity;
+}
 
 .fx-flash {
   position: fixed;
@@ -689,3 +712,83 @@ body {
 .toast .ic, .combo-badge .ic { vertical-align: -0.2em; }
 .combo-badge .ic { color: #b45309; }
 @media (max-width: 600px) { .t-icon .ic { width: 16px; height: 16px; } }
+
+/* Quiz card entrance + answer feedback */
+#quiz-modal:not(.hidden) .quiz-card { animation: card-in 0.38s cubic-bezier(0.2, 1.4, 0.4, 1); }
+@keyframes card-in {
+  0% { transform: translateY(24px) scale(0.85); opacity: 0; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+#quiz-modal:not(.hidden) .quiz-opt-btn { animation: opt-in 0.35s ease-out backwards; }
+#quiz-modal:not(.hidden) .quiz-opt-btn:nth-child(1) { animation-delay: 0.12s; }
+#quiz-modal:not(.hidden) .quiz-opt-btn:nth-child(2) { animation-delay: 0.18s; }
+#quiz-modal:not(.hidden) .quiz-opt-btn:nth-child(3) { animation-delay: 0.24s; }
+#quiz-modal:not(.hidden) .quiz-opt-btn:nth-child(4) { animation-delay: 0.30s; }
+@keyframes opt-in {
+  0% { transform: translateY(14px) scale(0.9); opacity: 0; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+.quiz-card.ok { border-color: #22c55e; box-shadow: 0 0 0 6px rgba(34, 197, 94, 0.25), 0 12px 40px rgba(34, 197, 94, 0.35); transition: box-shadow 0.2s, border-color 0.2s; }
+.quiz-card.bad { border-color: #f87171; animation: card-shake 0.4s ease-out; }
+@keyframes card-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-10px); }
+  40% { transform: translateX(9px); }
+  60% { transform: translateX(-6px); }
+  80% { transform: translateX(3px); }
+}
+
+/* Boss entrance */
+.boss-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 7;
+  opacity: 0;
+  box-shadow: inset 0 0 160px 50px rgba(127, 29, 29, 0.75), inset 0 0 40px 8px rgba(0, 0, 0, 0.5);
+}
+.boss-vignette.show { animation: boss-vig 2s ease-out forwards; }
+@keyframes boss-vig { 0% { opacity: 0; } 15% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
+.boss-banner {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 32%;
+  z-index: 13;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 0 14px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(127, 29, 29, 0.88) 18%, rgba(127, 29, 29, 0.88) 82%, transparent);
+  opacity: 0;
+  transform: scaleY(0);
+}
+.boss-banner.show { animation: boss-banner 2s cubic-bezier(0.2, 1.2, 0.4, 1) forwards; }
+.boss-sub { font-size: 14px; font-weight: 800; letter-spacing: 0.5em; color: #fecaca; }
+.boss-title { font-size: 46px; font-weight: 900; color: #fff; text-shadow: 0 3px 0 #7f1d1d, 0 0 24px rgba(248, 113, 113, 0.9); letter-spacing: 0.08em; }
+@keyframes boss-banner {
+  0% { opacity: 0; transform: scaleY(0); }
+  12% { opacity: 1; transform: scaleY(1.08); }
+  20% { transform: scaleY(1); }
+  78% { opacity: 1; transform: scaleY(1); }
+  100% { opacity: 0; transform: scaleY(0.6); }
+}
+@media (max-width: 600px) { .boss-title { font-size: 34px; } }
+
+/* Victory confetti */
+.confetti {
+  position: fixed;
+  top: -16px;
+  width: 9px;
+  height: 14px;
+  border-radius: 2px;
+  z-index: 1000;
+  pointer-events: none;
+  animation: confetti-fall linear forwards;
+}
+@keyframes confetti-fall {
+  0% { transform: translate(0, 0) rotate(0); opacity: 1; }
+  100% { transform: translate(var(--drift), 108vh) rotate(var(--spin)); opacity: 0.9; }
+}
