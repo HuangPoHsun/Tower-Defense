@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { PATH_WAYPOINTS, gridToWorld } from './scene.js';
 import { sound } from './sound.js';
 import { createStoneTextures, createWoodTexture, createRoofTileTextures } from './textures.js';
-import { cloneModel, tintModel } from './models.js';
+import { cloneModel, tintModel, tintSkeletonOutfit, createModelMixer, equipSkeletonWeapons } from './models.js';
 
 const towerStoneTex = createStoneTextures('#8b939c');
 const towerWoodTex = createWoodTexture('#6b4423');
@@ -186,33 +186,132 @@ export class Tower {
 
         wrapper.add(turret);
         this.turret = turret;
-      }
-
-      // Add glowing floating elemental emblem above magic/ice/fire/lightning towers
-      // while keeping KayKit's crisp original stonework colors intact!
-      const emblems = {
-        magic:     { color: 0xc084fc, emissive: 0x7e22ce, y: 2.35, geo: new THREE.OctahedronGeometry(0.24) },
-        ice:       { color: 0x67e8f9, emissive: 0x0891b2, y: 2.25, geo: new THREE.OctahedronGeometry(0.22) },
-        fire:      { color: 0xf97316, emissive: 0xdc2626, y: 1.95, geo: new THREE.DodecahedronGeometry(0.22, 0) },
-        lightning: { color: 0xfef08a, emissive: 0xeab308, y: 2.55, geo: new THREE.SphereGeometry(0.2, 12, 12) },
-      };
-      const em = emblems[this.type];
-      if (em) {
+      } else if (this.type === 'magic') {
+        tintModel(glb, 0xf0abfc, 0x581c87, 0.08);
+        const goldMat = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.78, roughness: 0.22 });
         const crystal = new THREE.Mesh(
-          em.geo,
-          new THREE.MeshStandardMaterial({
-            color: em.color,
-            emissive: em.emissive,
-            emissiveIntensity: 0.75,
-            roughness: 0.15,
-            metalness: 0.2,
-          })
+          new THREE.OctahedronGeometry(0.32),
+          new THREE.MeshStandardMaterial({ color: 0xc084fc, emissive: 0x7e22ce, emissiveIntensity: 0.75, roughness: 0.12, metalness: 0.2 })
         );
-        crystal.position.y = em.y;
+        crystal.position.y = 4.15;
         crystal.castShadow = true;
         wrapper.add(crystal);
         this.crystal = crystal;
-        this.crystalBaseY = em.y;
+        this.crystalBaseY = 4.15;
+
+        const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.04, 8, 24), goldMat);
+        ring1.position.y = 4.12;
+        ring1.rotation.x = Math.PI / 3;
+        wrapper.add(ring1);
+
+        const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.035, 8, 24), goldMat);
+        ring2.position.y = 4.12;
+        ring2.rotation.y = Math.PI / 3;
+        ring2.rotation.x = -Math.PI / 4;
+        wrapper.add(ring2);
+      } else if (this.type === 'fire') {
+        const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.75, roughness: 0.35 });
+        const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.34, 0.32, 8), ironMat);
+        bowl.position.y = 1.72;
+        bowl.castShadow = true;
+        wrapper.add(bowl);
+
+        const magma = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.48, 0.48, 0.08, 8),
+          new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.9 })
+        );
+        magma.position.y = 1.86;
+        wrapper.add(magma);
+
+        // Animated rising glowing fire particles (real dynamic fire!)
+        this.fireParticles = [];
+        const fireColors = [0xfef08a, 0xfacc15, 0xf97316, 0xef4444];
+        for (let i = 0; i < 16; i++) {
+          const pMat = new THREE.MeshBasicMaterial({
+            color: fireColors[i % fireColors.length],
+            transparent: true,
+            opacity: 0.9,
+          });
+          const p = new THREE.Mesh(new THREE.DodecahedronGeometry(0.18, 0), pMat);
+          const phase = i / 16;
+          p.userData = {
+            phase,
+            speed: 0.9 + Math.random() * 0.5,
+            ox: (Math.random() - 0.5) * 0.42,
+            oz: (Math.random() - 0.5) * 0.42,
+          };
+          p.position.set(p.userData.ox, 1.9 + phase * 1.1, p.userData.oz);
+          wrapper.add(p);
+          this.fireParticles.push(p);
+        }
+      } else if (this.type === 'lightning') {
+        const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.75, roughness: 0.35 });
+        const copperMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.82, roughness: 0.22 });
+
+        const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.22, 0.95, 10), ironMat);
+        spire.position.y = 1.98;
+        spire.castShadow = true;
+        wrapper.add(spire);
+
+        for (const cy of [1.8, 2.02, 2.24]) {
+          const coil = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.05, 8, 20), copperMat);
+          coil.rotation.x = Math.PI / 2;
+          coil.position.y = cy;
+          wrapper.add(coil);
+        }
+
+        // Sculpted 3D Lightning Bolt (⚡) via ExtrudeGeometry
+        const boltShape = new THREE.Shape();
+        boltShape.moveTo(0.08, 0.55);
+        boltShape.lineTo(-0.22, 0.05);
+        boltShape.lineTo(0.02, 0.05);
+        boltShape.lineTo(-0.14, -0.52);
+        boltShape.lineTo(0.24, 0.08);
+        boltShape.lineTo(0.0, 0.08);
+        boltShape.closePath();
+
+        const boltGeo = new THREE.ExtrudeGeometry(boltShape, { depth: 0.1, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 2 });
+        boltGeo.center();
+        const boltMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 0.95, metalness: 0.3, roughness: 0.2 });
+        const bolt = new THREE.Mesh(boltGeo, boltMat);
+        bolt.position.y = 2.85;
+        bolt.castShadow = true;
+        wrapper.add(bolt);
+        this.crystal = bolt;
+        this.crystalBaseY = 2.85;
+      } else if (this.type === 'ice') {
+        const iceMat = new THREE.MeshStandardMaterial({
+          color: 0xa5f3fc,
+          emissive: 0x06b6d4,
+          emissiveIntensity: 0.55,
+          roughness: 0.1,
+          metalness: 0.2,
+          transparent: true,
+          opacity: 0.92,
+        });
+        // Sculpted 3D 6-pointed Frost Snowflake (❄️) lifted cleanly above tower roof
+        const frostGroup = new THREE.Group();
+        frostGroup.position.y = 4.15;
+        frostGroup.scale.set(1.2, 1.2, 1.2);
+        for (let i = 0; i < 3; i++) {
+          const arm = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.09, 0.09), iceMat);
+          arm.rotation.z = (i * Math.PI) / 3;
+          frostGroup.add(arm);
+
+          for (const dir of [-1, 1]) {
+            const branch = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.06, 0.06), iceMat);
+            const a = (i * Math.PI) / 3;
+            branch.position.set(Math.cos(a) * dir * 0.28, Math.sin(a) * dir * 0.28, 0);
+            branch.rotation.z = a + Math.PI / 4;
+            frostGroup.add(branch);
+          }
+        }
+        const centerGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.16), iceMat);
+        frostGroup.add(centerGem);
+
+        wrapper.add(frostGroup);
+        this.crystal = frostGroup;
+        this.crystalBaseY = 4.15;
       }
 
       return wrapper;
@@ -419,12 +518,28 @@ export class Tower {
     return group;
   }
 
-  update(dt, enemies, projectiles, scene) {
+  animateVisuals(dt) {
     if (this.crystal) {
       this.crystal.rotation.y += dt * 2.2;
       const baseY = this.crystalBaseY || 1.35;
       this.crystal.position.y = baseY + Math.sin(performance.now() * 0.004) * 0.1;
     }
+    if (this.fireParticles) {
+      for (const p of this.fireParticles) {
+        p.userData.phase = (p.userData.phase + dt * p.userData.speed) % 1;
+        const t = p.userData.phase;
+        p.position.y = 1.88 + t * 1.15;
+        p.position.x = p.userData.ox * (1 - t * 0.6) + Math.sin(t * 8 + p.userData.ox * 10) * 0.06;
+        p.position.z = p.userData.oz * (1 - t * 0.6);
+        const s = Math.max(0.1, (1 - t) * 1.25);
+        p.scale.set(s, s * 1.3, s);
+        p.material.opacity = (1 - t) * 0.95;
+      }
+    }
+  }
+
+  update(dt, enemies, projectiles, scene) {
+    this.animateVisuals(dt);
 
     this.cooldownTimer -= dt;
     if (this.cooldownTimer > 0) return;
@@ -556,10 +671,13 @@ export class Enemy {
     this.mesh = new THREE.Group();
     const glbEnemy = cloneModel(`enemy_${kind}`, kind === 'boss' ? 0.85 : kind === 'tank' ? 0.72 : kind === 'runner' ? 0.58 : 0.65);
     if (glbEnemy) {
-      if (kind === 'runner') tintModel(glbEnemy, 0x7dd3fc, 0x0284c7, 0.12);
-      else if (kind === 'tank') tintModel(glbEnemy, 0x94a3b8);
-      else if (kind === 'boss') tintModel(glbEnemy, 0xfca5a5, 0x991b1b, 0.25);
+      if (kind === 'runner') tintSkeletonOutfit(glbEnemy, 0x4ade80, 0x15803d, 0.18);
+      else if (kind === 'tank') tintSkeletonOutfit(glbEnemy, 0xfbbf24, 0x92400e, 0.15);
+      else if (kind === 'boss') tintSkeletonOutfit(glbEnemy, 0xf43f5e, 0x881337, 0.35);
+      equipSkeletonWeapons(glbEnemy, kind);
       glbEnemy.position.y = 0.05;
+      this.modelMesh = glbEnemy;
+      this.mixer = createModelMixer(`enemy_${kind}`, glbEnemy, kind === 'runner' ? ['Running_A', 'Walking_A', 'Idle'] : ['Walking_A', 'Running_A', 'Idle']);
       this.mesh.add(glbEnemy);
       const barWidth = kind === 'boss' ? 1.4 : 1.0;
       const barY = kind === 'boss' ? 2.1 : 1.65;
@@ -701,6 +819,7 @@ export class Enemy {
 
   update(dt) {
     if (this.dead) return;
+    if (this.mixer) this.mixer.update(dt * this.slowFactor);
     if (this.slowTimer > 0) {
       this.slowTimer -= dt;
       if (this.slowTimer <= 0) this.slowFactor = 1;
@@ -726,10 +845,15 @@ export class Enemy {
     } else {
       dir.normalize();
       this.mesh.position.addScaledVector(dir, step);
+      if (this.modelMesh) {
+        this.modelMesh.rotation.y = Math.atan2(dir.x, dir.z);
+      }
     }
 
-    // Cheerful bouncy walk animation
-    const hop = Math.abs(Math.sin(performance.now() * 0.008 * this.baseSpeed)) * 0.16;
-    this.mesh.position.y = 0.15 + hop;
+    // Only bounce fallback non-animated meshes
+    if (!this.mixer) {
+      const hop = Math.abs(Math.sin(performance.now() * 0.008 * this.baseSpeed)) * 0.16;
+      this.mesh.position.y = 0.15 + hop;
+    }
   }
 }

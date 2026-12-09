@@ -273,15 +273,16 @@ export function createScene(container) {
               const tMesh = cloneModel(key, sc);
               if (tMesh) {
                 hasGlb = true;
+                // Seamless trunk extension matching KayKit's warm brown palette so trunks stay visible at 45°
                 const trunk = new THREE.Mesh(
-                  new THREE.CylinderGeometry(0.11 * sc, 0.15 * sc, 0.65, 7),
-                  new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.9 })
+                  new THREE.CylinderGeometry(0.11 * sc, 0.14 * sc, 0.55, 6),
+                  new THREE.MeshStandardMaterial({ color: 0x7b482e, roughness: 0.85, flatShading: true })
                 );
-                trunk.position.set(tx, 0.32, tz);
+                trunk.position.set(tx, 0.27, tz);
                 trunk.castShadow = true;
                 grove.add(trunk);
 
-                tMesh.position.set(tx, 0.58, tz);
+                tMesh.position.set(tx, 0.42, tz);
                 tMesh.rotation.y = Math.random() * Math.PI * 2;
                 grove.add(tMesh);
               }

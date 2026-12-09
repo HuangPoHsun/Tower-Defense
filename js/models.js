@@ -7,10 +7,10 @@ const cache = {};
 
 const MODEL_FILES = {
   tower_arrow: 'assets/kaykit/buildings/blue/building_tower_base_blue.gltf',
-  tower_magic: 'assets/kaykit/buildings/green/building_church_green.gltf',
+  tower_magic: 'assets/kaykit/buildings/blue/building_tower_B_blue.gltf',
   tower_ice: 'assets/kaykit/buildings/blue/building_tower_B_blue.gltf',
-  tower_fire: 'assets/kaykit/buildings/red/building_blacksmith_red.gltf',
-  tower_lightning: 'assets/kaykit/buildings/yellow/building_windmill_yellow.gltf',
+  tower_fire: 'assets/kaykit/buildings/red/building_tower_base_red.gltf',
+  tower_lightning: 'assets/kaykit/buildings/yellow/building_tower_base_yellow.gltf',
   tower_cannon: 'assets/kaykit/buildings/red/building_tower_catapult_red.gltf',
   castle: 'assets/kaykit/buildings/blue/building_castle_blue.gltf',
   tree_single_a: 'assets/kaykit/nature/tree_single_A.gltf',
@@ -28,6 +28,11 @@ const MODEL_FILES = {
   enemy_runner: 'assets/kaykit/enemies/Skeleton_Rogue.glb',
   enemy_tank: 'assets/kaykit/enemies/Skeleton_Warrior.glb',
   enemy_boss: 'assets/kaykit/enemies/Skeleton_Mage.glb',
+  weapon_blade: 'assets/kaykit/weapons/Skeleton_Blade.gltf',
+  weapon_crossbow: 'assets/kaykit/weapons/Skeleton_Crossbow.gltf',
+  weapon_axe: 'assets/kaykit/weapons/Skeleton_Axe.gltf',
+  weapon_shield: 'assets/kaykit/weapons/Skeleton_Shield_Large_A.gltf',
+  weapon_staff: 'assets/kaykit/weapons/Skeleton_Staff.gltf',
 };
 
 export async function preloadModels() {
@@ -46,7 +51,7 @@ export async function preloadModels() {
                   obj.receiveShadow = true;
                 }
               });
-              cache[key] = root;
+              cache[key] = { scene: root, animations: gltf.animations || [] };
               resolve();
             },
             undefined,
@@ -58,11 +63,25 @@ export async function preloadModels() {
 }
 
 export function cloneModel(key, scale = 1.0) {
-  const src = cache[key];
-  if (!src) return null;
-  const clone = SkeletonUtils.clone(src);
+  const entry = cache[key];
+  if (!entry) return null;
+  const clone = SkeletonUtils.clone(entry.scene);
   clone.scale.set(scale, scale, scale);
   return clone;
+}
+
+export function createModelMixer(key, modelRoot, preferredClips = ['Walking_A', 'Running_A', 'Idle']) {
+  const entry = cache[key];
+  if (!entry || !entry.animations || entry.animations.length === 0) return null;
+  const mixer = new THREE.AnimationMixer(modelRoot);
+  let clip = null;
+  for (const name of preferredClips) {
+    clip = entry.animations.find((a) => a.name.toLowerCase().includes(name.toLowerCase()));
+    if (clip) break;
+  }
+  if (!clip) clip = entry.animations[0];
+  if (clip) mixer.clipAction(clip).play();
+  return mixer;
 }
 
 export function tintModel(root, colorHex, emissiveHex = 0x000000, emissiveIntensity = 0) {
@@ -78,4 +97,74 @@ export function tintModel(root, colorHex, emissiveHex = 0x000000, emissiveIntens
     }
   });
   return root;
+}
+
+export function tintSkeletonOutfit(root, colorHex, emissiveHex = 0x000000, emissiveIntensity = 0) {
+  if (!root) return root;
+  const outfitParts = ['Cloak', 'Cape', 'Hood', 'Helmet', 'Hat', 'Body'];
+  root.traverse((obj) => {
+    if (obj.isMesh && obj.material && outfitParts.some((part) => obj.name.includes(part))) {
+      obj.material = obj.material.clone();
+      if (colorHex) obj.material.color.multiply(new THREE.Color(colorHex));
+      if (emissiveHex && obj.material.emissive) {
+        obj.material.emissive.setHex(emissiveHex);
+        obj.material.emissiveIntensity = emissiveIntensity;
+      }
+    }
+  });
+  return root;
+}
+
+function findHandSlot(root, side) {
+  let found = null;
+  root.traverse((obj) => {
+    const n = obj.name.toLowerCase();
+    if (!found && n.includes('handslot') && n.endsWith(side)) {
+      found = obj;
+    }
+  });
+  return found;
+}
+
+export function equipSkeletonWeapons(root, kind) {
+  if (!root) return;
+  const rightHand = findHandSlot(root, 'r');
+  const leftHand = findHandSlot(root, 'l');
+
+  const weaponStyle = {
+    normal: { key: 'weapon_blade', color: 0xe2e8f0, emissive: 0x334155, intensity: 0.1, metalness: 0.65 },
+    runner: { key: 'weapon_crossbow', color: 0x86efac, emissive: 0x15803d, intensity: 0.15, metalness: 0.35 },
+    tank:   { key: 'weapon_axe', color: 0xfde047, emissive: 0x92400e, intensity: 0.15, metalness: 0.55 },
+    boss:   { key: 'weapon_staff', color: 0xfda4af, emissive: 0xbe123c, intensity: 0.35, metalness: 0.4 },
+  };
+
+  const style = weaponStyle[kind];
+  if (rightHand && style) {
+    const w = cloneModel(style.key, 1.0);
+    if (w) {
+      tintModel(w, style.color, style.emissive, style.intensity);
+      w.traverse((obj) => {
+        if (obj.isMesh && obj.material) {
+          obj.material.metalness = style.metalness;
+          obj.material.roughness = 0.32;
+        }
+      });
+      rightHand.add(w);
+    }
+  }
+
+  if (leftHand && kind === 'tank') {
+    const shield = cloneModel('weapon_shield', 1.0);
+    if (shield) {
+      tintModel(shield, 0xfde047, 0x92400e, 0.15);
+      shield.traverse((obj) => {
+        if (obj.isMesh && obj.material) {
+          obj.material.metalness = 0.55;
+          obj.material.roughness = 0.32;
+        }
+      });
+      shield.rotation.y = Math.PI;
+      leftHand.add(shield);
+    }
+  }
 }
