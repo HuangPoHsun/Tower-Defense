@@ -139,7 +139,9 @@ export function createScene(container) {
     camera.updateProjectionMatrix();
 
     // Scale camera distance tightly so the 10x10 board fills the viewport between the slim top/bottom bars
-    const scale = aspect < 1.15 ? 1.15 / Math.max(aspect, 0.55) : 1.0;
+    // On short landscape screens the HUD bars eat a big share of the height, so pull back a little.
+    const shortPad = window.innerHeight < 480 ? 1.12 : 1;
+    const scale = (aspect < 1.15 ? 1.15 / Math.max(aspect, 0.55) : 1.0) * shortPad;
     const baseY = 21 * scale;
     const baseZ = 17.5 * scale;
     const targetZ = aspect < 1.0 ? 1.2 * scale : 0.8;
