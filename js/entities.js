@@ -887,6 +887,7 @@ export class Projectile {
   }
 
   hit(enemies) {
+    sound.playHit();
     const hitPos = this.target.mesh.position;
     const fxRadius = this.config.splash ? this.config.splash : 1.4;
     effects.push(new HitEffect(hitPos, this.config.projColor, fxRadius, this.scene));

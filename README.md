@@ -53,4 +53,7 @@ python3 -m http.server 8080
 - 遊戲 3D 模型採用 **KayKit** 免費開源素材（CC0 1.0 Public Domain）：
   - [KayKit Medieval Hexagon Pack](https://github.com/KayKit-Game-Assets/KayKit-Medieval-Hexagon-Pack-1.0)
   - [KayKit Character Pack: Skeletons](https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0)
-- 音效使用瀏覽器內建 Web Audio API 即時合成，無需額外音檔。
+- 音效：以 Web Audio API 即時合成為基礎，並疊上錄音音效，詳見 [assets/audio/sfx/LICENSE.txt](assets/audio/sfx/LICENSE.txt)：
+  - [Kenney](https://www.kenney.nl) Impact / Interface / RPG Audio（CC0）。
+  - 火焰、冰、雷電、魔法、砲轟、號角由 [MMAudio](https://github.com/hkchengrex/MMAudio) 生成（模型權重為 **CC BY-NC 4.0，僅限非商業使用**，需標示來源）；若專案將來商用，請先替換這六個檔案，缺檔時遊戲會自動改用合成音。
+- 背景音樂與勝利／失敗短曲放在 `assets/audio/`（由作者以 Suno 與 Gemini 生成，授權請自行確認後再公開散布）。
