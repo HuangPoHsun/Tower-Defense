@@ -40,11 +40,19 @@ function renderTowerThumbnails() {
     key.position.set(3, 6, 4);
     sc.add(key);
     const cam = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
-    cam.position.set(2.4, 2.3, 3.1);
-    cam.lookAt(0, 0.95, 0);
+    const thumbDir = new THREE.Vector3(2.4, 1.35, 3.1).normalize();
     document.querySelectorAll('.tower-btn').forEach((btn) => {
       const tw = new Tower(btn.dataset.type, new THREE.Vector3(0, 0, 0), sc, null, { animateBuild: false });
       tw.mesh.position.y = 0;
+      // Frame each tower by its own bounds: the tall ones (crystal, snowflake) used to be cut off.
+      tw.mesh.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(tw.mesh);
+      const ctr = box.getCenter(new THREE.Vector3());
+      const sz = box.getSize(new THREE.Vector3());
+      const fitH = Math.max(sz.y, sz.x * 1.3) * 1.08;
+      const dist = fitH / 2 / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+      cam.position.copy(ctr).addScaledVector(thumbDir, dist);
+      cam.lookAt(ctr);
       r.render(sc, cam);
       const img = document.createElement('img');
       img.className = 'tower-thumb';
