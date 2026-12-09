@@ -15,7 +15,7 @@ const THEMES = {
     decor: ['rock_large', 'rock_d', 'rock_small'], decorTint: 0xe0b98a, decorScale: 2.4, lava: false,
   },
   volcano: {
-    top: 0x3b3431, rock: 0x241f1d, cloud: 0x7a4234,
+    top: 0x3b3431, rock: 0x241f1d, cloud: 0xd08a66,
     decor: ['rock_d', 'rock_large', 'rock_small'], decorTint: 0x6b625e, decorScale: 2.4, lava: true,
   },
 };
@@ -132,7 +132,7 @@ export function createWorld(scene) {
       let x, z;
       do {
         x = (rand() - 0.5) * 70;
-        z = -34 + rand() * 46;
+        z = -34 + rand() * 38; // keep clouds off the foreground: they read as boulders up close
       } while (Math.hypot(x, z) < 14);
       cloud.position.set(x, -4.2 - rand() * 3.4, z);
       cloud.rotation.y = rand() * Math.PI * 2;
