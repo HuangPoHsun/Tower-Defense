@@ -66,8 +66,29 @@ export function cloneModel(key, scale = 1.0) {
   const entry = cache[key];
   if (!entry) return null;
   const clone = SkeletonUtils.clone(entry.scene);
+  // Geometry & materials of a clone are shared with the cached source, so flag them:
+  // disposeObject() must never free them while other instances still use them.
+  clone.traverse((obj) => {
+    if (!obj.isMesh) return;
+    if (obj.geometry) obj.geometry.userData.shared = true;
+    for (const m of [].concat(obj.material || [])) m.userData.shared = true;
+  });
   clone.scale.set(scale, scale, scale);
   return clone;
+}
+
+// Free GPU resources owned by an object tree (call after removing it from the scene).
+// Shared cached assets (flagged in cloneModel) and textures are left untouched.
+export function disposeObject(root) {
+  if (!root) return;
+  root.traverse((obj) => {
+    if (obj.isSkinnedMesh && obj.skeleton) obj.skeleton.dispose();
+    if (!obj.isMesh) return;
+    if (obj.geometry && !obj.geometry.userData.shared) obj.geometry.dispose();
+    for (const m of [].concat(obj.material || [])) {
+      if (!m.userData.shared) m.dispose();
+    }
+  });
 }
 
 export function createModelMixer(key, modelRoot, preferredClips = ['Walking_A', 'Running_A', 'Idle']) {
@@ -89,6 +110,7 @@ export function tintModel(root, colorHex, emissiveHex = 0x000000, emissiveIntens
   root.traverse((obj) => {
     if (obj.isMesh && obj.material) {
       obj.material = obj.material.clone();
+      obj.material.userData.shared = false;
       if (colorHex) obj.material.color.multiply(new THREE.Color(colorHex));
       if (emissiveHex && obj.material.emissive) {
         obj.material.emissive.setHex(emissiveHex);
@@ -105,6 +127,7 @@ export function tintSkeletonOutfit(root, colorHex, emissiveHex = 0x000000, emiss
   root.traverse((obj) => {
     if (obj.isMesh && obj.material && outfitParts.some((part) => obj.name.includes(part))) {
       obj.material = obj.material.clone();
+      obj.material.userData.shared = false;
       if (colorHex) obj.material.color.multiply(new THREE.Color(colorHex));
       if (emissiveHex && obj.material.emissive) {
         obj.material.emissive.setHex(emissiveHex);

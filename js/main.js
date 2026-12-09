@@ -3,7 +3,7 @@ import { createScene } from './scene.js';
 import { Tower, Enemy, TOWER_CONFIG, effects, HitEffect } from './entities.js';
 import { MultiplicationQuiz } from './quiz.js';
 import { sound } from './sound.js';
-import { preloadModels } from './models.js';
+import { preloadModels, disposeObject } from './models.js';
 
 const container = document.getElementById('game-container');
 const { scene, camera, renderer, controls, buildableTiles, hoverRing, rangeIndicator, loadMap, mapGroup, clouds } = createScene(container);
@@ -23,6 +23,7 @@ const state = {
   combo: 0,
   feverTimer: 0,
   skillCooldown: 0,
+  skillPending: false, // quiz for the skill is open; cooldown only starts once it is answered
   selectedTower: 'arrow',
   waveActive: false,
   spawnQueue: 0,
@@ -141,19 +142,40 @@ btnUpgSell.addEventListener('click', () => {
 
 btnUpgClose.addEventListener('click', () => selectPlacedTower(null));
 
+// Only touches the DOM when the label/disabled state actually changes
+// (the cooldown ticks every frame, but the label changes once per second).
+let skillLabelShown = null;
+let skillDisabledShown = null;
+function updateSkillButton() {
+  let label;
+  let disabled;
+  if (state.skillPending) {
+    label = '🧠 作答中…';
+    disabled = true;
+  } else if (state.skillCooldown > 0) {
+    label = `⏳ 冷卻中 (${Math.ceil(state.skillCooldown)}s)`;
+    disabled = true;
+  } else {
+    label = '⚡ 乘法大招';
+    disabled = state.gameOver;
+  }
+  if (label !== skillLabelShown) {
+    btnMathBoost.textContent = label;
+    skillLabelShown = label;
+  }
+  if (disabled !== skillDisabledShown) {
+    btnMathBoost.disabled = disabled;
+    skillDisabledShown = disabled;
+  }
+}
+
 function updateHUD() {
   livesEl.textContent = state.lives;
   goldEl.textContent = state.gold;
   waveEl.textContent = Math.max(1, state.wave);
   correctEl.textContent = state.correctCount;
   btnNextWave.disabled = state.waveActive || state.gameOver;
-  if (state.skillCooldown > 0) {
-    btnMathBoost.disabled = true;
-    btnMathBoost.textContent = `⏳ 冷卻中 (${Math.ceil(state.skillCooldown)}s)`;
-  } else {
-    btnMathBoost.disabled = state.gameOver;
-    btnMathBoost.textContent = '⚡ 乘法大招';
-  }
+  updateSkillButton();
   document.querySelectorAll('.tower-btn').forEach((btn) => {
     const cost = TOWER_CONFIG[btn.dataset.type].cost;
     btn.classList.toggle('unaffordable', state.gold < cost);
@@ -162,7 +184,7 @@ function updateHUD() {
 }
 
 // Quiz Setup
-const quiz = new MultiplicationQuiz((isCorrect) => {
+function handleBoostResult(isCorrect) {
   if (isCorrect) {
     state.combo += 1;
     state.gold += 50 + Math.min(state.combo * 10, 50);
@@ -180,7 +202,8 @@ const quiz = new MultiplicationQuiz((isCorrect) => {
   } else {
     state.combo = 0;
   }
-});
+}
+const quiz = new MultiplicationQuiz(handleBoostResult);
 
 // Start Modal, Map & Table Selection
 const startModal = document.getElementById('start-modal');
@@ -218,10 +241,18 @@ document.querySelectorAll('.tower-btn').forEach((btn) => {
 });
 
 btnMathBoost.addEventListener('click', () => {
-  if (state.skillCooldown > 0 || state.gameOver) return;
-  state.skillCooldown = 10;
-  updateHUD();
-  quiz.open();
+  if (state.skillCooldown > 0 || state.skillPending || state.gameOver) return;
+  // The 10s cooldown starts only after the quiz is answered, not while it is open.
+  state.skillPending = true;
+  updateSkillButton();
+  quiz.open({
+    onResult: (isCorrect) => {
+      state.skillPending = false;
+      state.skillCooldown = 10;
+      handleBoostResult(isCorrect);
+      updateHUD();
+    },
+  });
 });
 
 btnSound.addEventListener('click', () => {
@@ -246,6 +277,19 @@ document.getElementById('btn-restart').addEventListener('click', () => {
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 let hoveredTile = null;
+
+// Touch devices have no hover, so building is two-step: first tap previews the
+// range on that tile, second tap on the same tile confirms the build.
+let lastPointerType = 'mouse';
+let pendingTile = null;
+window.addEventListener('pointerdown', (e) => { lastPointerType = e.pointerType; }, true);
+
+function clearPendingBuild() {
+  if (!pendingTile) return;
+  pendingTile = null;
+  hoveredTile = null;
+  updateRangePreview();
+}
 
 function updateRangePreview() {
   if (selectedPlacedTower) return;
@@ -307,6 +351,8 @@ function getTileFromPointer(clientX, clientY) {
 }
 
 window.addEventListener('pointermove', (e) => {
+  // Ignore touch drags (camera rotate/pan): the tapped tile keeps its preview.
+  if (e.pointerType === 'touch') return;
   const tile = getTileFromPointer(e.clientX, e.clientY);
   if (tile && !tile.userData.hasTower) {
     hoveredTile = tile;
@@ -319,14 +365,17 @@ window.addEventListener('pointermove', (e) => {
 window.addEventListener('click', (e) => {
   if (e.target.closest('button') || e.target.closest('.modal') || e.target.closest('#upgrade-panel') || state.gameOver) return;
 
+  const isTouch = lastPointerType === 'touch';
   const targetTile = getTileFromPointer(e.clientX, e.clientY);
   if (!targetTile) {
     selectPlacedTower(null);
+    clearPendingBuild();
     return;
   }
 
   // Clicking an existing tower opens the upgrade/sell panel!
   if (targetTile.userData.hasTower && targetTile.userData.tower) {
+    clearPendingBuild();
     selectPlacedTower(targetTile.userData.tower);
     return;
   }
@@ -335,6 +384,7 @@ window.addEventListener('click', (e) => {
 
   // Clicking a tree or rock triggers a 9x9 multiplication challenge to clear it!
   if (targetTile.userData.obstacle) {
+    clearPendingBuild();
     const label = targetTile.userData.obstacleType === 'tree' ? '🌲 樹木' : '🪨 石頭';
     if (targetTile.userData.locked) {
       sound.playWrong();
@@ -351,6 +401,7 @@ window.addEventListener('click', (e) => {
           if (targetTile.userData.obstacle.parent) {
             targetTile.userData.obstacle.parent.remove(targetTile.userData.obstacle);
           }
+          disposeObject(targetTile.userData.obstacle);
           targetTile.userData.obstacle = null;
           targetTile.userData.obstacleType = null;
           effects.push(new HitEffect(targetTile.position, 0x4ade80, 1.6, scene, 0.55));
@@ -366,6 +417,7 @@ window.addEventListener('click', (e) => {
             targetTile.userData.obstacle.traverse((child) => {
               if (child.isMesh && child.material) {
                 child.material = child.material.clone();
+                child.material.userData.shared = false;
                 child.material.color.multiplyScalar(0.45);
               }
             });
@@ -379,6 +431,16 @@ window.addEventListener('click', (e) => {
     });
     return;
   }
+
+  if (isTouch && pendingTile !== targetTile) {
+    // First tap: only preview the range, don't build yet.
+    pendingTile = targetTile;
+    hoveredTile = targetTile;
+    updateRangePreview();
+    showToast('👆 再點一次同一格即可建造', 1600);
+    return;
+  }
+  pendingTile = null;
 
   const cfg = TOWER_CONFIG[state.selectedTower];
   if (state.gold < cfg.cost) {
@@ -395,10 +457,40 @@ window.addEventListener('click', (e) => {
   targetTile.userData.tower = newTower;
   towers.push(newTower);
   sound.playBuild();
+  hoveredTile = null;
   hoverRing.visible = false;
   rangeIndicator.visible = false;
   updateHUD();
 });
+
+function renderMistakeReview() {
+  const box = document.getElementById('end-review');
+  const list = document.getElementById('end-review-list');
+  const empty = document.getElementById('end-review-empty');
+  list.replaceChildren();
+  const mistakes = quiz.getMistakes();
+  if (mistakes.length === 0) {
+    list.classList.add('hidden');
+    // Only praise if the player actually answered something.
+    empty.classList.toggle('hidden', state.correctCount === 0);
+    box.classList.toggle('hidden', state.correctCount === 0);
+    return;
+  }
+  empty.classList.add('hidden');
+  list.classList.remove('hidden');
+  for (const m of mistakes) {
+    const li = document.createElement('li');
+    li.textContent = `${m.a} × ${m.b} = ${m.answer}`;
+    if (m.count > 1) {
+      const badge = document.createElement('span');
+      badge.className = 'review-count';
+      badge.textContent = `答錯 ${m.count} 次`;
+      li.appendChild(badge);
+    }
+    list.appendChild(li);
+  }
+  box.classList.remove('hidden');
+}
 
 function showEndModal(victory) {
   state.gameOver = true;
@@ -409,6 +501,7 @@ function showEndModal(victory) {
     : '別灰心，多練習幾次九九乘法再來挑戰吧！';
   document.getElementById('end-correct').textContent = state.correctCount;
   document.getElementById('end-wave').textContent = state.wave;
+  renderMistakeReview();
   endModal.classList.remove('hidden');
 }
 
@@ -430,7 +523,7 @@ function animate(now) {
   if (!state.gameOver) {
     if (state.skillCooldown > 0) {
       state.skillCooldown = Math.max(0, state.skillCooldown - dt);
-      updateHUD();
+      updateSkillButton();
     }
     // Spawn enemies with varied types by wave
     if (state.waveActive && state.spawnQueue > 0) {

@@ -10,6 +10,11 @@ export class MultiplicationQuiz {
     this.optionsEl = document.getElementById('quiz-options');
     this.feedbackEl = document.getElementById('quiz-feedback');
     this.locked = false;
+    this.mistakes = new Map(); // "a×b" -> { a, b, answer, count }
+  }
+
+  getMistakes() {
+    return Array.from(this.mistakes.values());
   }
 
   setRange(range) {
@@ -71,6 +76,9 @@ export class MultiplicationQuiz {
     } else {
       btn.classList.add('wrong');
       sound.playWrong();
+      const key = `${a}×${b}`;
+      const prev = this.mistakes.get(key);
+      this.mistakes.set(key, { a, b, answer, count: prev ? prev.count + 1 : 1 });
       this.feedbackEl.textContent = `💡 差一點點！${a} × ${b} = ${answer} 喔！`;
       this.feedbackEl.style.color = '#dc2626';
       Array.from(this.optionsEl.children).forEach((child) => {
