@@ -1,0 +1,502 @@
+import * as THREE from 'three';
+import { createScene } from './scene.js';
+import { Tower, Enemy, TOWER_CONFIG, effects, HitEffect } from './entities.js';
+import { MultiplicationQuiz } from './quiz.js';
+import { sound } from './sound.js';
+import { preloadModels } from './models.js';
+
+const container = document.getElementById('game-container');
+const { scene, camera, renderer, controls, buildableTiles, hoverRing, rangeIndicator, loadMap, mapGroup, clouds } = createScene(container);
+
+let activeMapId = 'grass';
+preloadModels().then(() => {
+  loadMap(activeMapId);
+});
+
+// Game State
+const state = {
+  lives: 10,
+  gold: 120,
+  wave: 0,
+  maxWaves: 10,
+  correctCount: 0,
+  combo: 0,
+  feverTimer: 0,
+  skillCooldown: 0,
+  selectedTower: 'arrow',
+  waveActive: false,
+  spawnQueue: 0,
+  spawnTimer: 0,
+  gameOver: false,
+};
+
+const towers = [];
+const enemies = [];
+const projectiles = [];
+
+// UI Elements
+const livesEl = document.getElementById('lives-val');
+const goldEl = document.getElementById('gold-val');
+const waveEl = document.getElementById('wave-val');
+const correctEl = document.getElementById('correct-val');
+const btnNextWave = document.getElementById('btn-next-wave');
+const btnMathBoost = document.getElementById('btn-math-boost');
+const btnSound = document.getElementById('btn-sound');
+const toastEl = document.getElementById('toast');
+let toastTimer = null;
+
+function showToast(msg, duration = 2200) {
+  toastEl.textContent = msg;
+  toastEl.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.add('hidden'), duration);
+}
+
+// Upgrade Panel Elements
+const upgradePanel = document.getElementById('upgrade-panel');
+const upgTitle = document.getElementById('upg-title');
+const upgStats = document.getElementById('upg-stats');
+const btnUpgGold = document.getElementById('btn-upg-gold');
+const btnUpgQuiz = document.getElementById('btn-upg-quiz');
+const btnUpgSell = document.getElementById('btn-upg-sell');
+const btnUpgClose = document.getElementById('btn-upg-close');
+let selectedPlacedTower = null;
+
+function selectPlacedTower(tower) {
+  selectedPlacedTower = tower;
+  if (!tower) {
+    upgradePanel.classList.add('hidden');
+    rangeIndicator.visible = false;
+    return;
+  }
+  const lvLabel = tower.level >= tower.maxLevel ? 'Lv.MAX' : `Lv.${tower.level}`;
+  upgTitle.textContent = `${tower.baseConfig.icon} ${tower.baseConfig.name} ${lvLabel}`;
+  upgStats.textContent = `攻擊 ${tower.config.damage} · 射程 ${tower.config.range}`;
+
+  const upgCost = tower.getUpgradeCost();
+  if (upgCost === null) {
+    btnUpgGold.textContent = '⭐ 已滿級';
+    btnUpgGold.disabled = true;
+    btnUpgQuiz.classList.add('hidden');
+  } else {
+    const halfCost = Math.round(upgCost / 2);
+    btnUpgGold.textContent = `⬆️ 升級 (🪙 ${upgCost})`;
+    btnUpgGold.disabled = state.gold < upgCost;
+    btnUpgQuiz.classList.remove('hidden');
+    btnUpgQuiz.textContent = `🧠 答題半價 (🪙 ${halfCost})`;
+    btnUpgQuiz.disabled = state.gold < halfCost;
+  }
+  btnUpgSell.textContent = `💰 拆除 (+${tower.getSellValue()})`;
+  upgradePanel.classList.remove('hidden');
+
+  // Show selected tower's live attack range
+  rangeIndicator.position.set(tower.position.x, 0.24, tower.position.z);
+  rangeIndicator.scale.set(tower.config.range, 1, tower.config.range);
+  rangeIndicator.userData.fillMat.color.setHex(tower.baseConfig.color);
+  rangeIndicator.userData.borderMat.color.setHex(tower.baseConfig.color);
+  rangeIndicator.visible = true;
+}
+
+btnUpgGold.addEventListener('click', () => {
+  if (!selectedPlacedTower) return;
+  const cost = selectedPlacedTower.getUpgradeCost();
+  if (cost === null || state.gold < cost) return;
+  state.gold -= cost;
+  selectedPlacedTower.upgrade(cost);
+  updateHUD();
+  selectPlacedTower(selectedPlacedTower);
+});
+
+btnUpgQuiz.addEventListener('click', () => {
+  if (!selectedPlacedTower) return;
+  const cost = selectedPlacedTower.getUpgradeCost();
+  if (cost === null) return;
+  const halfCost = Math.round(cost / 2);
+  if (state.gold < halfCost) return;
+  const towerRef = selectedPlacedTower;
+  quiz.open({
+    badge: `⬆️ ${towerRef.baseConfig.name}半價升級挑戰`,
+    successMsg: `🎉 答對了！半價升級成功！`,
+    onResult: (isCorrect) => {
+      if (isCorrect && state.gold >= halfCost && towerRef.level < towerRef.maxLevel) {
+        state.gold -= halfCost;
+        state.correctCount += 1;
+        towerRef.upgrade(halfCost);
+        updateHUD();
+        selectPlacedTower(towerRef);
+      }
+    },
+  });
+});
+
+btnUpgSell.addEventListener('click', () => {
+  if (!selectedPlacedTower) return;
+  state.gold += selectedPlacedTower.getSellValue();
+  const idx = towers.indexOf(selectedPlacedTower);
+  if (idx !== -1) towers.splice(idx, 1);
+  selectedPlacedTower.destroy();
+  selectPlacedTower(null);
+  updateHUD();
+});
+
+btnUpgClose.addEventListener('click', () => selectPlacedTower(null));
+
+function updateHUD() {
+  livesEl.textContent = state.lives;
+  goldEl.textContent = state.gold;
+  waveEl.textContent = Math.max(1, state.wave);
+  correctEl.textContent = state.correctCount;
+  btnNextWave.disabled = state.waveActive || state.gameOver;
+  if (state.skillCooldown > 0) {
+    btnMathBoost.disabled = true;
+    btnMathBoost.textContent = `⏳ 冷卻中 (${Math.ceil(state.skillCooldown)}s)`;
+  } else {
+    btnMathBoost.disabled = state.gameOver;
+    btnMathBoost.textContent = '⚡ 乘法大招';
+  }
+  document.querySelectorAll('.tower-btn').forEach((btn) => {
+    const cost = TOWER_CONFIG[btn.dataset.type].cost;
+    btn.classList.toggle('unaffordable', state.gold < cost);
+  });
+  if (selectedPlacedTower) selectPlacedTower(selectedPlacedTower);
+}
+
+// Quiz Setup
+const quiz = new MultiplicationQuiz((isCorrect) => {
+  if (isCorrect) {
+    state.combo += 1;
+    state.gold += 50 + Math.min(state.combo * 10, 50);
+    state.correctCount += 1;
+    state.feverTimer = 8.0; // 8 seconds of 2x tower attack speed!
+
+    // Lightning strike on all active enemies!
+    for (const enemy of enemies) {
+      if (!enemy.dead) {
+        effects.push(new HitEffect(enemy.mesh.position, 0xfef08a, 2.5, scene, 0.85));
+        enemy.takeDamage(45);
+      }
+    }
+    updateHUD();
+  } else {
+    state.combo = 0;
+  }
+});
+
+// Start Modal, Map & Table Selection
+const startModal = document.getElementById('start-modal');
+document.querySelectorAll('.map-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.map-btn').forEach((b) => b.classList.remove('selected'));
+    btn.classList.add('selected');
+    activeMapId = btn.dataset.map;
+    loadMap(activeMapId);
+  });
+});
+
+document.querySelectorAll('.mode-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.mode-btn').forEach((b) => b.classList.remove('selected'));
+    btn.classList.add('selected');
+    quiz.setRange(btn.dataset.range);
+  });
+});
+
+document.getElementById('btn-start-game').addEventListener('click', () => {
+  sound.init();
+  startModal.classList.add('hidden');
+  updateHUD();
+});
+
+// Tower Selection
+document.querySelectorAll('.tower-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tower-btn').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.selectedTower = btn.dataset.type;
+    updateRangePreview();
+  });
+});
+
+btnMathBoost.addEventListener('click', () => {
+  if (state.skillCooldown > 0 || state.gameOver) return;
+  state.skillCooldown = 10;
+  updateHUD();
+  quiz.open();
+});
+
+btnSound.addEventListener('click', () => {
+  sound.enabled = !sound.enabled;
+  btnSound.textContent = sound.enabled ? '🔊' : '🔇';
+});
+
+btnNextWave.addEventListener('click', () => {
+  if (state.waveActive || state.gameOver) return;
+  state.wave += 1;
+  state.waveActive = true;
+  state.spawnQueue = 4 + state.wave * 2;
+  state.spawnTimer = 0;
+  updateHUD();
+});
+
+document.getElementById('btn-restart').addEventListener('click', () => {
+  window.location.reload();
+});
+
+// Raycasting for placing towers
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let hoveredTile = null;
+
+function updateRangePreview() {
+  if (selectedPlacedTower) return;
+  if (!hoveredTile || hoveredTile.userData.hasTower || state.gameOver) {
+    hoverRing.visible = false;
+    rangeIndicator.visible = false;
+    document.body.style.cursor = 'default';
+    return;
+  }
+
+  // If tile has a tree or rock obstacle, highlight it (gold if clearable, red if locked)
+  if (hoveredTile.userData.obstacle) {
+    hoverRing.position.set(hoveredTile.position.x, 0.22, hoveredTile.position.z);
+    hoverRing.material.color.setHex(hoveredTile.userData.locked ? 0xef4444 : 0xfacc15);
+    hoverRing.visible = true;
+    rangeIndicator.visible = false;
+    document.body.style.cursor = hoveredTile.userData.locked ? 'not-allowed' : 'pointer';
+    return;
+  }
+
+  const cfg = TOWER_CONFIG[state.selectedTower];
+  const canAfford = state.gold >= cfg.cost;
+  const color = canAfford ? cfg.color : 0xef4444;
+
+  hoverRing.position.set(hoveredTile.position.x, 0.22, hoveredTile.position.z);
+  hoverRing.material.color.setHex(0xffffff);
+  hoverRing.visible = true;
+  document.body.style.cursor = 'pointer';
+
+  rangeIndicator.position.set(hoveredTile.position.x, 0.24, hoveredTile.position.z);
+  rangeIndicator.scale.set(cfg.range, 1, cfg.range);
+  rangeIndicator.userData.fillMat.color.setHex(color);
+  rangeIndicator.userData.borderMat.color.setHex(color);
+  rangeIndicator.visible = true;
+}
+
+function getTileFromPointer(clientX, clientY) {
+  pointer.x = (clientX / window.innerWidth) * 2 - 1;
+  pointer.y = -(clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+
+  // Check placed towers first so clicking a 3D tower selects it for upgrading
+  for (const t of towers) {
+    if (raycaster.intersectObject(t.mesh, true).length > 0) {
+      return t.tile;
+    }
+  }
+
+  // Check obstacles next so clicking directly on a 3D tree/rock works effortlessly
+  const obstacleTiles = buildableTiles.filter((t) => t.userData.obstacle);
+  for (const t of obstacleTiles) {
+    if (raycaster.intersectObject(t.userData.obstacle, true).length > 0) {
+      return t;
+    }
+  }
+
+  const hits = raycaster.intersectObjects(buildableTiles);
+  return hits.length > 0 ? hits[0].object : null;
+}
+
+window.addEventListener('pointermove', (e) => {
+  const tile = getTileFromPointer(e.clientX, e.clientY);
+  if (tile && !tile.userData.hasTower) {
+    hoveredTile = tile;
+  } else {
+    hoveredTile = null;
+  }
+  updateRangePreview();
+});
+
+window.addEventListener('click', (e) => {
+  if (e.target.closest('button') || e.target.closest('.modal') || e.target.closest('#upgrade-panel') || state.gameOver) return;
+
+  const targetTile = getTileFromPointer(e.clientX, e.clientY);
+  if (!targetTile) {
+    selectPlacedTower(null);
+    return;
+  }
+
+  // Clicking an existing tower opens the upgrade/sell panel!
+  if (targetTile.userData.hasTower && targetTile.userData.tower) {
+    selectPlacedTower(targetTile.userData.tower);
+    return;
+  }
+
+  selectPlacedTower(null);
+
+  // Clicking a tree or rock triggers a 9x9 multiplication challenge to clear it!
+  if (targetTile.userData.obstacle) {
+    const label = targetTile.userData.obstacleType === 'tree' ? '🌲 樹木' : '🪨 石頭';
+    if (targetTile.userData.locked) {
+      sound.playWrong();
+      showToast(`🔒 這格${label}已答錯 2 次，永久鎖定無法移除了！`);
+      return;
+    }
+    const remaining = 2 - targetTile.userData.wrongCount;
+    quiz.open({
+      badge: `🪓 清除${label}挑戰（剩餘 ${remaining} 次機會）`,
+      successMsg: `🎉 答對了！成功移除${label}，現在可以蓋塔了！`,
+      onResult: (isCorrect) => {
+        if (!targetTile.userData.obstacle) return;
+        if (isCorrect) {
+          if (targetTile.userData.obstacle.parent) {
+            targetTile.userData.obstacle.parent.remove(targetTile.userData.obstacle);
+          }
+          targetTile.userData.obstacle = null;
+          targetTile.userData.obstacleType = null;
+          effects.push(new HitEffect(targetTile.position, 0x4ade80, 1.6, scene, 0.55));
+          state.correctCount += 1;
+          state.gold += 15;
+          updateHUD();
+          updateRangePreview();
+        } else {
+          targetTile.userData.wrongCount += 1;
+          if (targetTile.userData.wrongCount >= 2) {
+            targetTile.userData.locked = true;
+            // Visually darken/tint the locked obstacle so player knows it's permanently blocked
+            targetTile.userData.obstacle.traverse((child) => {
+              if (child.isMesh && child.material) {
+                child.material = child.material.clone();
+                child.material.color.multiplyScalar(0.45);
+              }
+            });
+            showToast(`🔒 答錯 2 次！這格${label}已永久鎖定，無法移除了！`, 2800);
+          } else {
+            showToast(`⚠️ 答錯了！這格${label}只剩最後 1 次機會喔！`);
+          }
+          updateRangePreview();
+        }
+      },
+    });
+    return;
+  }
+
+  const cfg = TOWER_CONFIG[state.selectedTower];
+  if (state.gold < cfg.cost) {
+    btnMathBoost.animate(
+      [{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }],
+      { duration: 300 }
+    );
+    return;
+  }
+
+  state.gold -= cfg.cost;
+  targetTile.userData.hasTower = true;
+  const newTower = new Tower(state.selectedTower, targetTile.position, scene, targetTile);
+  targetTile.userData.tower = newTower;
+  towers.push(newTower);
+  sound.playBuild();
+  hoverRing.visible = false;
+  rangeIndicator.visible = false;
+  updateHUD();
+});
+
+function showEndModal(victory) {
+  state.gameOver = true;
+  const endModal = document.getElementById('end-modal');
+  document.getElementById('end-title').textContent = victory ? '🎉 恭喜過關！' : '😢 城堡被攻破了';
+  document.getElementById('end-desc').textContent = victory
+    ? '你用九九乘法守護了整個王國！'
+    : '別灰心，多練習幾次九九乘法再來挑戰吧！';
+  document.getElementById('end-correct').textContent = state.correctCount;
+  document.getElementById('end-wave').textContent = state.wave;
+  endModal.classList.remove('hidden');
+}
+
+// Main Game Loop
+let lastTime = performance.now();
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dt = Math.min((now - lastTime) / 1000, 0.1);
+  lastTime = now;
+
+  controls.update();
+
+  // Gently drift 3D clouds across the sky
+  for (const c of clouds) {
+    c.mesh.position.x += c.speed * dt;
+    if (c.mesh.position.x > 28) c.mesh.position.x = -28;
+  }
+
+  if (!state.gameOver) {
+    if (state.skillCooldown > 0) {
+      state.skillCooldown = Math.max(0, state.skillCooldown - dt);
+      updateHUD();
+    }
+    // Spawn enemies with varied types by wave
+    if (state.waveActive && state.spawnQueue > 0) {
+      state.spawnTimer -= dt;
+      if (state.spawnTimer <= 0) {
+        let kind = 'normal';
+        if ((state.wave === 5 || state.wave === 10) && state.spawnQueue === 1) {
+          kind = 'boss';
+        } else if (state.wave >= 2 && state.spawnQueue % 3 === 0) {
+          kind = 'runner';
+        } else if (state.wave >= 3 && state.spawnQueue % 4 === 0) {
+          kind = 'tank';
+        }
+        enemies.push(new Enemy(state.wave, scene, kind));
+        state.spawnQueue -= 1;
+        state.spawnTimer = 1.1;
+      }
+    }
+
+    // Update towers (2x speed during fever mode!)
+    if (state.feverTimer > 0) state.feverTimer -= dt;
+    const towerDt = state.feverTimer > 0 ? dt * 2 : dt;
+    for (const tower of towers) {
+      tower.update(towerDt, enemies, projectiles, scene);
+    }
+
+    // Update projectiles
+    for (let i = projectiles.length - 1; i >= 0; i--) {
+      projectiles[i].update(dt, enemies);
+      if (projectiles[i].dead) projectiles.splice(i, 1);
+    }
+
+    // Update hit effects
+    for (let i = effects.length - 1; i >= 0; i--) {
+      effects[i].update(dt);
+      if (effects[i].dead) effects.splice(i, 1);
+    }
+
+    // Update enemies
+    for (let i = enemies.length - 1; i >= 0; i--) {
+      const e = enemies[i];
+      e.update(dt);
+      if (e.dead) {
+        if (e.reachedEnd) {
+          state.lives = Math.max(0, state.lives - (e.lifeDamage || 1));
+          if (state.lives <= 0) showEndModal(false);
+        } else {
+          state.gold += e.reward;
+        }
+        enemies.splice(i, 1);
+        updateHUD();
+      }
+    }
+
+    // Check wave completion
+    if (state.waveActive && state.spawnQueue === 0 && enemies.length === 0) {
+      state.waveActive = false;
+      if (state.wave >= state.maxWaves) {
+        showEndModal(true);
+      } else {
+        updateHUD();
+      }
+    }
+  }
+
+  renderer.render(scene, camera);
+}
+
+requestAnimationFrame(animate);

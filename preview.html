@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D 模型素材圖鑑 - 99乘法王國</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.164.1/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.164.1/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: "PingFang TC", "Microsoft JhengHei", sans-serif; }
+    body { overflow: hidden; background: #0f172a; color: white; }
+    #header {
+      position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+      background: rgba(255,255,255,0.92); color: #0f172a;
+      padding: 8px 20px; border-radius: 999px; font-weight: 800; font-size: 14px;
+      z-index: 10; display: flex; gap: 16px; align-items: center;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+    }
+    #header a { color: #0284c7; text-decoration: none; }
+    #labels {
+      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+      background: rgba(15,23,42,0.85); padding: 8px 16px; border-radius: 14px;
+      font-size: 13px; font-weight: 700; white-space: nowrap; z-index: 10;
+    }
+  </style>
+</head>
+<body>
+  <div id="header">
+    <span>🎨 3D 素材展示圖鑑（可拖曳旋轉、滾輪縮放）</span>
+    <a href="index.html">⬅️ 回到遊戲</a>
+  </div>
+  <div id="labels">
+    後排：🏹 弓箭塔 · 🔮 魔法塔 · ❄️ 冰凍塔 · 🔥 火焰塔 · ⚡ 雷電塔 · 💣 砲彈塔 · 🏰 城堡　｜　前排：💀 4種骷髏 · 🌲 樹 · 🪨 石頭
+  </div>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { preloadModels, cloneModel } from './js/models.js';
+    import { Tower } from './js/entities.js';
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xbae6fd);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 9, 16);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    document.body.appendChild(renderer.domElement);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.45;
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0, 1, 0);
+
+    scene.add(new THREE.HemisphereLight(0xf0f9ff, 0x86efac, 1.0));
+    const dir = new THREE.DirectionalLight(0xfff7ed, 1.35);
+    dir.position.set(10, 18, 12);
+    dir.castShadow = true;
+    scene.add(dir);
+
+    const floor = new THREE.Mesh(
+      new THREE.BoxGeometry(24, 0.5, 10),
+      new THREE.MeshStandardMaterial({ color: 0x4d823b, roughness: 0.85 })
+    );
+    floor.position.y = -0.25;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const towers = [];
+    preloadModels().then(() => {
+      // Back row: 6 Towers + Castle
+      const towerTypes = ['arrow', 'magic', 'ice', 'fire', 'lightning', 'cannon'];
+      towerTypes.forEach((type, i) => {
+        const t = new Tower(type, new THREE.Vector3(-9 + i * 2.8, -0.2, -2.2), scene, null);
+        towers.push(t);
+      });
+
+      const castle = cloneModel('castle', 0.95);
+      if (castle) {
+        castle.position.set(8.5, 0, -2.2);
+        scene.add(castle);
+      }
+
+      // Front row: 4 Skeletons + Trees + Rocks
+      const enemies = ['enemy_normal', 'enemy_runner', 'enemy_tank', 'enemy_boss'];
+      enemies.forEach((key, i) => {
+        const m = cloneModel(key, key === 'enemy_boss' ? 0.9 : 0.7);
+        if (m) {
+          m.position.set(-7.5 + i * 2.4, 0, 2.2);
+          scene.add(m);
+        }
+      });
+
+      const tree = cloneModel('tree_single_a', 1.6);
+      if (tree) { tree.position.set(3.2, 0.5, 2.2); scene.add(tree); }
+
+      const rock = cloneModel('rock_large', 2.0);
+      if (rock) { rock.position.set(6.5, 0, 2.2); scene.add(rock); }
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      for (const t of towers) {
+        if (t.crystal) t.crystal.rotation.y += 0.02;
+      }
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>

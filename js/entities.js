@@ -1,0 +1,735 @@
+import * as THREE from 'three';
+import { PATH_WAYPOINTS, gridToWorld } from './scene.js';
+import { sound } from './sound.js';
+import { createStoneTextures, createWoodTexture, createRoofTileTextures } from './textures.js';
+import { cloneModel, tintModel } from './models.js';
+
+const towerStoneTex = createStoneTextures('#8b939c');
+const towerWoodTex = createWoodTexture('#6b4423');
+const towerRoofTex = createRoofTileTextures('#b45309', '#d97706');
+
+export const effects = [];
+
+export class HitEffect {
+  constructor(position, color, radius, scene, duration = 0.55) {
+    this.scene = scene;
+    this.life = duration;
+    this.maxLife = duration;
+    this.dead = false;
+
+    const geo = new THREE.SphereGeometry(radius * 0.55, 12, 12);
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.75,
+      wireframe: false,
+    });
+    this.mesh = new THREE.Mesh(geo, mat);
+    this.mesh.position.copy(position);
+    this.mesh.position.y = 0.7;
+    this.mesh.scale.set(0.25, 0.25, 0.25);
+    scene.add(this.mesh);
+  }
+
+  update(dt) {
+    if (this.dead) return;
+    this.life -= dt;
+    if (this.life <= 0) {
+      this.dead = true;
+      this.scene.remove(this.mesh);
+      return;
+    }
+    const progress = 1 - this.life / this.maxLife;
+    const s = 0.6 + progress * 1.2;
+    this.mesh.scale.set(s, s, s);
+    this.mesh.material.opacity = 0.75 * (1 - progress);
+  }
+}
+
+export const TOWER_CONFIG = {
+  arrow:     { icon: '🏹', name: '弓箭塔', cost: 50,  range: 5.5, cooldown: 0.7,  damage: 22, color: 0xf59e0b, projColor: 0xfbbf24 },
+  magic:     { icon: '🔮', name: '魔法塔', cost: 80,  range: 4.8, cooldown: 1.3,  damage: 40, splash: 2.2, color: 0x8b5cf6, projColor: 0xc084fc },
+  ice:       { icon: '❄️', name: '冰凍塔', cost: 70,  range: 4.5, cooldown: 1.1,  damage: 14, slow: 0.5, color: 0x06b6d4, projColor: 0x67e8f9 },
+  fire:      { icon: '🔥', name: '火焰塔', cost: 90,  range: 4.2, cooldown: 0.45, damage: 18, color: 0xef4444, projColor: 0xf97316 },
+  lightning: { icon: '⚡', name: '雷電塔', cost: 100, range: 6.5, cooldown: 1.0,  damage: 55, color: 0xeab308, projColor: 0xfef08a },
+  cannon:    { icon: '💣', name: '砲彈塔', cost: 120, range: 5.0, cooldown: 1.8,  damage: 70, splash: 2.8, color: 0x334155, projColor: 0xff6b35 },
+};
+
+export class Tower {
+  constructor(type, position, scene, tile) {
+    this.type = type;
+    this.baseConfig = TOWER_CONFIG[type];
+    this.config = { ...this.baseConfig };
+    this.level = 1;
+    this.maxLevel = 3;
+    this.totalSpent = this.baseConfig.cost;
+    this.tile = tile;
+    this.scene = scene;
+    this.position = position.clone();
+    this.cooldownTimer = 0;
+    this.mesh = this.createMesh();
+    this.mesh.position.copy(this.position);
+    this.mesh.position.y = 0.2;
+    scene.add(this.mesh);
+  }
+
+  getUpgradeCost() {
+    if (this.level >= this.maxLevel) return null;
+    const mult = this.level === 1 ? 0.8 : 1.2;
+    return Math.round(this.baseConfig.cost * mult);
+  }
+
+  getSellValue() {
+    return Math.round(this.totalSpent * 0.5);
+  }
+
+  upgrade(costPaid) {
+    if (this.level >= this.maxLevel) return false;
+    this.level += 1;
+    this.totalSpent += costPaid;
+    this.config.damage = Math.round(this.config.damage * 1.45);
+    this.config.range = +(this.config.range + 0.8).toFixed(1);
+    this.config.cooldown = +(this.config.cooldown * 0.88).toFixed(2);
+
+    // Visual upgrade: scale slightly larger & add golden halo ring
+    const s = 1 + (this.level - 1) * 0.14;
+    this.mesh.scale.set(s, s, s);
+    const ringGeo = new THREE.TorusGeometry(0.68, 0.06, 8, 24);
+    ringGeo.rotateX(Math.PI / 2);
+    const ringMat = new THREE.MeshStandardMaterial({
+      color: this.level === 3 ? 0xfef08a : 0xfacc15,
+      emissive: 0xca8a04,
+      emissiveIntensity: 0.4,
+      metalness: 0.6,
+      roughness: 0.2,
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.position.y = this.level === 2 ? 0.25 : 0.65;
+    this.mesh.add(ring);
+
+    effects.push(new HitEffect(this.position, 0xfacc15, 1.8, this.scene, 0.6));
+    sound.playBuild();
+    return true;
+  }
+
+  destroy() {
+    this.scene.remove(this.mesh);
+    if (this.tile) {
+      this.tile.userData.hasTower = false;
+      this.tile.userData.tower = null;
+    }
+  }
+
+  createMesh() {
+    const glb = cloneModel(`tower_${this.type}`, 1.28);
+    if (glb) {
+      const wrapper = new THREE.Group();
+
+      // Clean stone foundation pad to anchor the tower neatly on the grass tile
+      const pad = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.84, 0.9, 0.1, 8),
+        new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85, flatShading: true })
+      );
+      pad.position.y = 0.05;
+      pad.receiveShadow = true;
+      wrapper.add(pad);
+
+      glb.position.y = 0.08;
+      wrapper.add(glb);
+
+      // Arrow Tower: mount a rotating 3D Wooden Crossbow / Ballista on the open battlement deck!
+      if (this.type === 'arrow') {
+        const turret = new THREE.Group();
+        turret.position.y = 1.65;
+
+        const woodMat = new THREE.MeshStandardMaterial({ map: towerWoodTex, roughness: 0.78 });
+        const metalMat = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.7, roughness: 0.25 });
+        const stringMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+
+        // Pivot base & crossbow stock
+        const mount = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.2, 8), woodMat);
+        turret.add(mount);
+
+        const stock = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.85), woodMat);
+        stock.position.set(0, 0.16, 0.12);
+        stock.castShadow = true;
+        turret.add(stock);
+
+        // Bow limbs (angled left & right)
+        for (const side of [-1, 1]) {
+          const limb = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.08, 0.1), woodMat);
+          limb.position.set(side * 0.24, 0.18, 0.42);
+          limb.rotation.y = side * -0.35;
+          limb.castShadow = true;
+          turret.add(limb);
+
+          const tip = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), metalMat);
+          tip.position.set(side * 0.45, 0.18, 0.34);
+          turret.add(tip);
+        }
+
+        // Bowstring
+        const string = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.02, 0.02), stringMat);
+        string.position.set(0, 0.18, 0.26);
+        turret.add(string);
+
+        // Loaded Arrow (shaft + arrowhead)
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.78, 6), woodMat);
+        shaft.rotation.x = Math.PI / 2;
+        shaft.position.set(0, 0.24, 0.24);
+        turret.add(shaft);
+
+        const head = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.2, 4), metalMat);
+        head.rotation.x = Math.PI / 2;
+        head.position.set(0, 0.24, 0.68);
+        turret.add(head);
+
+        wrapper.add(turret);
+        this.turret = turret;
+      }
+
+      // Add glowing floating elemental emblem above magic/ice/fire/lightning towers
+      // while keeping KayKit's crisp original stonework colors intact!
+      const emblems = {
+        magic:     { color: 0xc084fc, emissive: 0x7e22ce, y: 2.35, geo: new THREE.OctahedronGeometry(0.24) },
+        ice:       { color: 0x67e8f9, emissive: 0x0891b2, y: 2.25, geo: new THREE.OctahedronGeometry(0.22) },
+        fire:      { color: 0xf97316, emissive: 0xdc2626, y: 1.95, geo: new THREE.DodecahedronGeometry(0.22, 0) },
+        lightning: { color: 0xfef08a, emissive: 0xeab308, y: 2.55, geo: new THREE.SphereGeometry(0.2, 12, 12) },
+      };
+      const em = emblems[this.type];
+      if (em) {
+        const crystal = new THREE.Mesh(
+          em.geo,
+          new THREE.MeshStandardMaterial({
+            color: em.color,
+            emissive: em.emissive,
+            emissiveIntensity: 0.75,
+            roughness: 0.15,
+            metalness: 0.2,
+          })
+        );
+        crystal.position.y = em.y;
+        crystal.castShadow = true;
+        wrapper.add(crystal);
+        this.crystal = crystal;
+        this.crystalBaseY = em.y;
+      }
+
+      return wrapper;
+    }
+
+    const group = new THREE.Group();
+    const stoneMat = new THREE.MeshStandardMaterial({ map: towerStoneTex.map, bumpMap: towerStoneTex.bumpMap, bumpScale: 0.1, color: 0x94a3b8, roughness: 0.82 });
+    const darkStoneMat = new THREE.MeshStandardMaterial({ map: towerStoneTex.map, bumpMap: towerStoneTex.bumpMap, bumpScale: 0.12, color: 0x475569, roughness: 0.88 });
+    const woodMat = new THREE.MeshStandardMaterial({ map: towerWoodTex, roughness: 0.85 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.78, roughness: 0.22 });
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.35 });
+
+    if (this.type === 'arrow') {
+      // Square stone base + timber watchtower + tiled roof + wooden crossbow
+      const base = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.55, 1.15), stoneMat);
+      base.position.y = 0.28;
+      base.castShadow = true;
+      group.add(base);
+
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.14, 1.05), woodMat);
+      deck.position.y = 0.62;
+      group.add(deck);
+
+      for (const [px, pz] of [[-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, 0.4]]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.85, 6), woodMat);
+        post.position.set(px, 1.08, pz);
+        post.castShadow = true;
+        group.add(post);
+      }
+
+      const roof = new THREE.Mesh(
+        new THREE.ConeGeometry(0.88, 0.65, 4),
+        new THREE.MeshStandardMaterial({ map: towerRoofTex.map, bumpMap: towerRoofTex.bumpMap, bumpScale: 0.1, roughness: 0.65 })
+      );
+      roof.position.y = 1.8;
+      roof.rotation.y = Math.PI / 4;
+      roof.castShadow = true;
+      group.add(roof);
+
+      const bow = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 0.12), goldMat);
+      bow.position.set(0, 0.82, 0.32);
+      group.add(bow);
+    } else if (this.type === 'magic') {
+      // Arcane stone spire + 3 buttress pillars + floating crystal + twin rune rings
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.72, 0.95, 6), darkStoneMat);
+      base.position.y = 0.48;
+      base.castShadow = true;
+      group.add(base);
+
+      for (let i = 0; i < 3; i++) {
+        const a = (i * Math.PI * 2) / 3;
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.9, 0.16), stoneMat);
+        pillar.position.set(Math.cos(a) * 0.46, 0.75, Math.sin(a) * 0.46);
+        pillar.rotation.z = Math.cos(a) * 0.15;
+        pillar.rotation.x = -Math.sin(a) * 0.15;
+        pillar.castShadow = true;
+        group.add(pillar);
+      }
+
+      const crystal = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.36),
+        new THREE.MeshStandardMaterial({ color: 0xc084fc, emissive: 0x7e22ce, emissiveIntensity: 0.55, roughness: 0.12, metalness: 0.2 })
+      );
+      crystal.position.y = 1.55;
+      crystal.castShadow = true;
+      group.add(crystal);
+      this.crystal = crystal;
+
+      const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.035, 8, 24), goldMat);
+      ring1.position.y = 1.52;
+      ring1.rotation.x = Math.PI / 3;
+      group.add(ring1);
+      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.03, 8, 24), goldMat);
+      ring2.position.y = 1.52;
+      ring2.rotation.y = Math.PI / 3;
+      ring2.rotation.x = -Math.PI / 4;
+      group.add(ring2);
+    } else if (this.type === 'ice') {
+      // Snow-rimmed stone base + central glacier obelisk + 5 ice shards
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.74, 0.72, 8), stoneMat);
+      base.position.y = 0.36;
+      base.castShadow = true;
+      group.add(base);
+
+      const snowRim = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.62, 0.6, 0.16, 8),
+        new THREE.MeshStandardMaterial({ color: 0xf0f9ff, roughness: 0.6 })
+      );
+      snowRim.position.y = 0.76;
+      group.add(snowRim);
+
+      const iceMat = new THREE.MeshStandardMaterial({
+        color: 0x67e8f9,
+        emissive: 0x0891b2,
+        emissiveIntensity: 0.28,
+        roughness: 0.08,
+        metalness: 0.15,
+        transparent: true,
+        opacity: 0.9,
+      });
+      const obelisk = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.15, 6), iceMat);
+      obelisk.position.y = 1.38;
+      obelisk.castShadow = true;
+      group.add(obelisk);
+
+      for (let i = 0; i < 5; i++) {
+        const a = (i * Math.PI * 2) / 5;
+        const shard = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.62, 5), iceMat);
+        shard.position.set(Math.cos(a) * 0.34, 1.06, Math.sin(a) * 0.34);
+        shard.rotation.z = -Math.cos(a) * 0.42;
+        shard.rotation.x = Math.sin(a) * 0.42;
+        group.add(shard);
+      }
+    } else if (this.type === 'fire') {
+      // Basalt furnace + glowing magma core + iron brazier + twin flame
+      const furnace = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.72, 0.85, 8), darkStoneMat);
+      furnace.position.y = 0.42;
+      furnace.castShadow = true;
+      group.add(furnace);
+
+      const magma = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.56, 0.56, 0.18, 8),
+        new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.7 })
+      );
+      magma.position.y = 0.52;
+      group.add(magma);
+
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.36, 0.3, 8), ironMat);
+      bowl.position.y = 1.0;
+      group.add(bowl);
+
+      const outerFlame = new THREE.Mesh(
+        new THREE.ConeGeometry(0.36, 0.82, 7),
+        new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.65 })
+      );
+      outerFlame.position.y = 1.48;
+      group.add(outerFlame);
+
+      const innerFlame = new THREE.Mesh(
+        new THREE.ConeGeometry(0.2, 0.52, 7),
+        new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 0.8 })
+      );
+      innerFlame.position.y = 1.42;
+      group.add(innerFlame);
+      this.crystal = outerFlame;
+    } else if (this.type === 'lightning') {
+      // Stepped stone pedestal + copper Tesla coils + glowing plasma orb
+      const base = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.5, 1.12), darkStoneMat);
+      base.position.y = 0.25;
+      base.castShadow = true;
+      group.add(base);
+
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.24, 1.15, 10), ironMat);
+      spire.position.y = 1.05;
+      spire.castShadow = true;
+      group.add(spire);
+
+      const copperMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.8, roughness: 0.25 });
+      for (const cy of [0.85, 1.1, 1.35]) {
+        const coil = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.055, 8, 18), copperMat);
+        coil.rotation.x = Math.PI / 2;
+        coil.position.y = cy;
+        group.add(coil);
+      }
+
+      const orb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.26, 14, 14),
+        new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 0.85 })
+      );
+      orb.position.y = 1.75;
+      group.add(orb);
+      this.crystal = orb;
+    } else {
+      // Heavy stone bunker + wooden gun carriage with wheels + cast-iron cannon barrel
+      const bunker = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.78, 0.72, 8), darkStoneMat);
+      bunker.position.y = 0.36;
+      bunker.castShadow = true;
+      group.add(bunker);
+
+      const platform = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.14, 8), stoneMat);
+      platform.position.y = 0.78;
+      group.add(platform);
+
+      for (const wx of [-0.36, 0.36]) {
+        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.1, 12), woodMat);
+        wheel.rotation.z = Math.PI / 2;
+        wheel.position.set(wx, 1.0, 0);
+        wheel.castShadow = true;
+        group.add(wheel);
+      }
+
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, 0.96, 14), ironMat);
+      barrel.position.set(0, 1.15, 0.18);
+      barrel.rotation.x = Math.PI / 2.8;
+      barrel.castShadow = true;
+      group.add(barrel);
+
+      const muzzle = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.05, 8, 16), goldMat);
+      muzzle.position.set(0, 1.36, 0.58);
+      muzzle.rotation.x = Math.PI / 2.8;
+      group.add(muzzle);
+    }
+
+    return group;
+  }
+
+  update(dt, enemies, projectiles, scene) {
+    if (this.crystal) {
+      this.crystal.rotation.y += dt * 2.2;
+      const baseY = this.crystalBaseY || 1.35;
+      this.crystal.position.y = baseY + Math.sin(performance.now() * 0.004) * 0.1;
+    }
+
+    this.cooldownTimer -= dt;
+    if (this.cooldownTimer > 0) return;
+
+    // Find closest enemy in range
+    let target = null;
+    let minDist = Infinity;
+    for (const enemy of enemies) {
+      if (enemy.dead) continue;
+      const dist = this.position.distanceTo(enemy.mesh.position);
+      if (dist <= this.config.range && dist < minDist) {
+        minDist = dist;
+        target = enemy;
+      }
+    }
+
+    if (target) {
+      if (this.turret) {
+        const dx = target.mesh.position.x - this.position.x;
+        const dz = target.mesh.position.z - this.position.z;
+        this.turret.rotation.y = Math.atan2(dx, dz);
+      }
+      this.cooldownTimer = this.config.cooldown;
+      sound.playShoot(this.type);
+      const startPos = this.position.clone().add(new THREE.Vector3(0, 1.4, 0));
+      projectiles.push(new Projectile(startPos, target, this.type, this.config, scene));
+    }
+  }
+}
+
+export class Projectile {
+  constructor(startPos, target, type, config, scene) {
+    this.target = target;
+    this.type = type;
+    this.config = config;
+    this.speed = 14;
+    this.dead = false;
+    this.scene = scene;
+
+    const geo = new THREE.SphereGeometry(0.18, 8, 8);
+    const mat = new THREE.MeshBasicMaterial({ color: config.projColor });
+    this.mesh = new THREE.Mesh(geo, mat);
+    this.mesh.position.copy(startPos);
+    scene.add(this.mesh);
+  }
+
+  update(dt, enemies) {
+    if (this.dead) return;
+    if (!this.target || this.target.dead) {
+      this.destroy();
+      return;
+    }
+
+    const targetPos = this.target.mesh.position.clone().add(new THREE.Vector3(0, 0.5, 0));
+    const dir = targetPos.sub(this.mesh.position);
+    const dist = dir.length();
+
+    if (dist < 0.35) {
+      this.hit(enemies);
+      this.destroy();
+    } else {
+      dir.normalize();
+      this.mesh.position.addScaledVector(dir, this.speed * dt);
+    }
+  }
+
+  hit(enemies) {
+    const hitPos = this.target.mesh.position;
+    const fxRadius = this.config.splash ? this.config.splash : 1.4;
+    effects.push(new HitEffect(hitPos, this.config.projColor, fxRadius, this.scene));
+
+    if (this.config.splash) {
+      for (const e of enemies) {
+        if (!e.dead && e.mesh.position.distanceTo(hitPos) <= this.config.splash) {
+          e.takeDamage(this.config.damage);
+        }
+      }
+    } else {
+      this.target.takeDamage(this.config.damage);
+      if (this.config.slow) {
+        this.target.applySlow(this.config.slow, 2.0);
+      }
+    }
+  }
+
+  destroy() {
+    this.dead = true;
+    this.scene.remove(this.mesh);
+  }
+}
+
+export class Enemy {
+  constructor(wave, scene, kind = 'normal') {
+    this.scene = scene;
+    this.kind = kind;
+    this.waypointIndex = 0;
+
+    const baseHp = 45 + wave * 22;
+    const baseSpd = 2.2 + Math.min(wave * 0.14, 1.4);
+
+    if (kind === 'runner') {
+      this.maxHp = Math.round(baseHp * 0.65);
+      this.baseSpeed = baseSpd * 1.65;
+      this.reward = 10 + Math.floor(wave * 1.2);
+      this.lifeDamage = 1;
+    } else if (kind === 'tank') {
+      this.maxHp = Math.round(baseHp * 2.2);
+      this.baseSpeed = baseSpd * 0.65;
+      this.reward = 18 + Math.floor(wave * 2);
+      this.lifeDamage = 1;
+    } else if (kind === 'boss') {
+      this.maxHp = Math.round(baseHp * 4.8);
+      this.baseSpeed = baseSpd * 0.55;
+      this.reward = 50 + wave * 5;
+      this.lifeDamage = 3;
+    } else {
+      this.maxHp = baseHp;
+      this.baseSpeed = baseSpd;
+      this.reward = 10 + Math.floor(wave * 1.5);
+      this.lifeDamage = 1;
+    }
+
+    this.hp = this.maxHp;
+    this.slowTimer = 0;
+    this.slowFactor = 1;
+    this.dead = false;
+    this.reachedEnd = false;
+
+    this.mesh = new THREE.Group();
+    const glbEnemy = cloneModel(`enemy_${kind}`, kind === 'boss' ? 0.85 : kind === 'tank' ? 0.72 : kind === 'runner' ? 0.58 : 0.65);
+    if (glbEnemy) {
+      if (kind === 'runner') tintModel(glbEnemy, 0x7dd3fc, 0x0284c7, 0.12);
+      else if (kind === 'tank') tintModel(glbEnemy, 0x94a3b8);
+      else if (kind === 'boss') tintModel(glbEnemy, 0xfca5a5, 0x991b1b, 0.25);
+      glbEnemy.position.y = 0.05;
+      this.mesh.add(glbEnemy);
+      const barWidth = kind === 'boss' ? 1.4 : 1.0;
+      const barY = kind === 'boss' ? 2.1 : 1.65;
+      this.barHalfWidth = (barWidth - 0.04) / 2;
+      const hpBg = new THREE.Mesh(
+        new THREE.PlaneGeometry(barWidth, 0.14),
+        new THREE.MeshBasicMaterial({ color: 0x334155, side: THREE.DoubleSide })
+      );
+      hpBg.position.y = barY;
+      hpBg.rotation.x = -Math.PI / 4;
+      this.mesh.add(hpBg);
+
+      this.hpFill = new THREE.Mesh(
+        new THREE.PlaneGeometry(barWidth - 0.04, 0.1),
+        new THREE.MeshBasicMaterial({ color: kind === 'boss' ? 0xfacc15 : 0x22c55e, side: THREE.DoubleSide })
+      );
+      this.hpFill.position.y = barY;
+      this.hpFill.position.z = 0.01;
+      this.hpFill.rotation.x = -Math.PI / 4;
+      this.mesh.add(this.hpFill);
+
+      const start = gridToWorld(PATH_WAYPOINTS[0][0], PATH_WAYPOINTS[0][1]);
+      this.mesh.position.set(start.x, 0.15, start.z);
+      scene.add(this.mesh);
+      return;
+    }
+
+    const colors = [0xef476f, 0xff9f1c, 0x9b5de5, 0x00bbf9];
+    const normalColor = colors[(wave - 1) % colors.length];
+
+    let body;
+    let barY = 1.25;
+    let eyeY = 0.55;
+    let eyeZ = 0.42;
+
+    if (kind === 'runner') {
+      body = new THREE.Mesh(
+        new THREE.ConeGeometry(0.42, 0.9, 6),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.35, roughness: 0.3 })
+      );
+      body.position.y = 0.45;
+      barY = 1.2;
+      eyeY = 0.45;
+      eyeZ = 0.28;
+    } else if (kind === 'tank') {
+      body = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.58, 0),
+        new THREE.MeshStandardMaterial({ map: towerStoneTex.map, bumpMap: towerStoneTex.bumpMap, bumpScale: 0.14, color: 0x64748b, roughness: 0.85, flatShading: true })
+      );
+      body.position.y = 0.55;
+      barY = 1.45;
+      eyeY = 0.62;
+      eyeZ = 0.48;
+    } else if (kind === 'boss') {
+      body = new THREE.Mesh(
+        new THREE.BoxGeometry(1.22, 1.22, 1.22),
+        new THREE.MeshStandardMaterial({ map: towerStoneTex.map, bumpMap: towerStoneTex.bumpMap, bumpScale: 0.12, color: 0xb91c1c, roughness: 0.6 })
+      );
+      body.position.y = 0.65;
+      const crown = new THREE.Mesh(
+        new THREE.ConeGeometry(0.45, 0.45, 5),
+        new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.75, roughness: 0.2 })
+      );
+      crown.position.y = 1.5;
+      this.mesh.add(crown);
+      barY = 2.05;
+      eyeY = 0.82;
+      eyeZ = 0.62;
+    } else {
+      body = new THREE.Mesh(
+        new THREE.SphereGeometry(0.48, 12, 10),
+        new THREE.MeshStandardMaterial({ color: normalColor, roughness: 0.18, transparent: true, opacity: 0.92 })
+      );
+      body.scale.set(1.05, 0.85, 1.05);
+      body.position.y = 0.4;
+      eyeY = 0.48;
+      eyeZ = 0.44;
+    }
+
+    body.castShadow = true;
+    this.mesh.add(body);
+
+    // Cute Eyes so enemies feel alive!
+    const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const pupilMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+    const eyeOffset = kind === 'boss' ? 0.26 : 0.16;
+    const eyeRadius = kind === 'boss' ? 0.12 : 0.08;
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(eyeRadius, 8, 8), eyeWhiteMat);
+      eye.position.set(side * eyeOffset, eyeY, eyeZ);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(eyeRadius * 0.55, 6, 6), pupilMat);
+      pupil.position.set(0, 0, eyeRadius * 0.65);
+      eye.add(pupil);
+      this.mesh.add(eye);
+    }
+
+    // HP Bar
+    const barWidth = kind === 'boss' ? 1.4 : 1.0;
+    this.barHalfWidth = (barWidth - 0.04) / 2;
+    const hpBg = new THREE.Mesh(
+      new THREE.PlaneGeometry(barWidth, 0.14),
+      new THREE.MeshBasicMaterial({ color: 0x334155, side: THREE.DoubleSide })
+    );
+    hpBg.position.y = barY;
+    hpBg.rotation.x = -Math.PI / 4;
+    this.mesh.add(hpBg);
+
+    this.hpFill = new THREE.Mesh(
+      new THREE.PlaneGeometry(barWidth - 0.04, 0.1),
+      new THREE.MeshBasicMaterial({ color: kind === 'boss' ? 0xfacc15 : 0x22c55e, side: THREE.DoubleSide })
+    );
+    this.hpFill.position.y = barY;
+    this.hpFill.position.z = 0.01;
+    this.hpFill.rotation.x = -Math.PI / 4;
+    this.mesh.add(this.hpFill);
+
+    const start = gridToWorld(PATH_WAYPOINTS[0][0], PATH_WAYPOINTS[0][1]);
+    this.mesh.position.set(start.x, 0.15, start.z);
+    scene.add(this.mesh);
+  }
+
+  applySlow(factor, duration) {
+    this.slowFactor = factor;
+    this.slowTimer = duration;
+  }
+
+  takeDamage(amount) {
+    if (this.dead) return;
+    this.hp -= amount;
+    const ratio = Math.max(0, this.hp / this.maxHp);
+    this.hpFill.scale.x = Math.max(0.001, ratio);
+    this.hpFill.position.x = -(1 - ratio) * this.barHalfWidth;
+    if (this.hp <= 0) {
+      this.dead = true;
+      sound.playEnemyDefeat();
+      this.scene.remove(this.mesh);
+    }
+  }
+
+  update(dt) {
+    if (this.dead) return;
+    if (this.slowTimer > 0) {
+      this.slowTimer -= dt;
+      if (this.slowTimer <= 0) this.slowFactor = 1;
+    }
+
+    const nextIdx = this.waypointIndex + 1;
+    if (nextIdx >= PATH_WAYPOINTS.length) {
+      this.reachedEnd = true;
+      this.dead = true;
+      this.scene.remove(this.mesh);
+      return;
+    }
+
+    const targetPos = gridToWorld(PATH_WAYPOINTS[nextIdx][0], PATH_WAYPOINTS[nextIdx][1]);
+    targetPos.y = 0.15;
+    const dir = targetPos.clone().sub(this.mesh.position);
+    const dist = dir.length();
+    const step = this.baseSpeed * this.slowFactor * dt;
+
+    if (dist <= step) {
+      this.mesh.position.copy(targetPos);
+      this.waypointIndex = nextIdx;
+    } else {
+      dir.normalize();
+      this.mesh.position.addScaledVector(dir, step);
+    }
+
+    // Cheerful bouncy walk animation
+    const hop = Math.abs(Math.sin(performance.now() * 0.008 * this.baseSpeed)) * 0.16;
+    this.mesh.position.y = 0.15 + hop;
+  }
+}
