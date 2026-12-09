@@ -7,6 +7,7 @@ import { preloadModels, disposeObject } from './models.js';
 import { fx } from './fx.js';
 import { createPost, detectDefaultQuality } from './post.js';
 import { I, renderIcons } from './icons.js';
+import { initProgressUI } from './progress-ui.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 renderIcons();
@@ -345,6 +346,23 @@ document.querySelectorAll('.mode-btn').forEach((btn) => {
     quiz.setRange(btn.dataset.range);
   });
 });
+
+// Saved learning record: "my table" heat map + weak-spot practice
+const weakBtn = document.getElementById('btn-weak-mode');
+const weakHint = document.getElementById('weak-hint');
+function refreshWeakMode(weakCount) {
+  weakBtn.disabled = weakCount === 0;
+  weakHint.textContent = weakCount === 0
+    ? '玩幾題之後，這裡會幫你找出最常錯的題目來練習。'
+    : `會從你最常錯的 ${weakCount} 題開始練。`;
+  if (weakCount === 0 && weakBtn.classList.contains('selected')) {
+    weakBtn.classList.remove('selected');
+    const first = document.querySelector('.mode-btn[data-range="all"]');
+    first.classList.add('selected');
+    quiz.setRange('all');
+  }
+}
+initProgressUI({ onChange: refreshWeakMode });
 
 document.getElementById('btn-start-game').addEventListener('click', () => {
   sound.init();

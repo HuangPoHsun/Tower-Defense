@@ -792,3 +792,52 @@ body {
   0% { transform: translate(0, 0) rotate(0); opacity: 1; }
   100% { transform: translate(var(--drift), 108vh) rotate(var(--spin)); opacity: 0.9; }
 }
+
+/* Learning progress */
+.mode-weak { grid-column: 1 / -1; border-color: #f59e0b; background: #fffbeb; color: #92400e; }
+.mode-weak.selected { border-color: #d97706; background: #fde68a; color: #78350f; }
+.mode-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.weak-hint { font-size: 12px; font-weight: 700; color: #64748b; margin: -10px 0 14px; }
+.link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 6px 0;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 2px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.link-btn:hover { background: #e2e8f0; }
+.link-btn.danger { color: #b91c1c; border-color: #fecaca; background: #fef2f2; }
+.primary-btn.small { margin-top: 14px; padding: 10px 28px; font-size: 16px; }
+.progress-card { max-width: 560px; max-height: 94vh; overflow-y: auto; }
+.pg-grid { display: grid; grid-template-columns: 28px repeat(9, 1fr); gap: 4px; margin: 6px 0 10px; }
+.pg-head { font-size: 13px; font-weight: 900; color: #64748b; display: flex; align-items: center; justify-content: center; }
+.pg-cell {
+  height: 34px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: #334155;
+  cursor: default;
+}
+.pg-unseen { background: #e2e8f0; color: #94a3b8; }
+.pg-weak { background: #fca5a5; color: #7f1d1d; }
+.pg-learning { background: #fde68a; color: #78350f; }
+.pg-mastered { background: #86efac; color: #14532d; }
+.pg-legend { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 8px; }
+.pg-dot { display: inline-block; width: 12px; height: 12px; border-radius: 4px; margin-right: 4px; vertical-align: -1px; }
+.pg-note { font-size: 12px; color: #64748b; margin: 4px 0 0; }
+.pg-actions { display: flex; justify-content: center; flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .pg-cell { height: 28px; font-size: 11px; }
+  .pg-grid { grid-template-columns: 22px repeat(9, 1fr); gap: 3px; }
+}

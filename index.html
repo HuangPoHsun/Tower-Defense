@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>99乘法王國：3D 塔防大冒險</title>
-  <link rel="stylesheet" href="style.css?v=17" />
+  <link rel="stylesheet" href="style.css?v=18" />
   <script type="importmap">
     {
       "imports": {
@@ -119,10 +119,36 @@
           <button class="mode-btn" data-range="7">7 的乘法</button>
           <button class="mode-btn" data-range="8">8 的乘法</button>
           <button class="mode-btn" data-range="9">9 的乘法</button>
+          <button class="mode-btn mode-weak" id="btn-weak-mode" data-range="weak"><span data-icon="pin"></span> 弱點練習</button>
         </div>
+        <div class="weak-hint" id="weak-hint"></div>
       </div>
 
       <button id="btn-start-game" class="primary-btn"><span data-icon="rocket"></span> 開始冒險！</button>
+      <button id="btn-open-progress" class="link-btn"><span data-icon="grid"></span> 我的九九表</button>
+    </div>
+  </div>
+
+  <!-- Learning progress (saved on this device only) -->
+  <div id="progress-modal" class="modal hidden">
+    <div class="modal-card progress-card">
+      <h1><span data-icon="grid"></span> 我的九九表</h1>
+      <p class="subtitle" id="progress-summary"></p>
+      <div class="pg-grid" id="progress-grid"></div>
+      <div class="pg-legend">
+        <span><i class="pg-dot pg-unseen"></i>還沒練</span>
+        <span><i class="pg-dot pg-weak"></i>常錯</span>
+        <span><i class="pg-dot pg-learning"></i>練習中</span>
+        <span><i class="pg-dot pg-mastered"></i>熟練</span>
+      </div>
+      <p class="pg-note">紀錄只存在這台裝置的瀏覽器裡，換裝置或清除瀏覽器資料就會不見。想帶走可以先匯出。</p>
+      <div class="pg-actions">
+        <button class="link-btn" id="btn-progress-export">匯出</button>
+        <button class="link-btn" id="btn-progress-import">匯入</button>
+        <button class="link-btn danger" id="btn-progress-reset">清除紀錄</button>
+        <input type="file" id="progress-file" accept="application/json,.json" hidden />
+      </div>
+      <button id="btn-progress-close" class="primary-btn small">關閉</button>
     </div>
   </div>
 
