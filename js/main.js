@@ -710,6 +710,7 @@ function startBossIntro() {
   bossVignette.classList.add('show');
   fx.shake(0.22, 0.6);
   sound.playBossWarning();
+  sound.setMusicMode('boss');
 }
 function updateBossIntro(dt) {
   if (bossIntro.t <= 0) return;
@@ -860,6 +861,7 @@ function animate(now) {
     // Check wave completion
     if (state.waveActive && state.spawnQueue === 0 && enemies.length === 0) {
       state.waveActive = false;
+      sound.setMusicMode('main');
       if (state.wave >= state.maxWaves) {
         showEndModal(true);
       } else {

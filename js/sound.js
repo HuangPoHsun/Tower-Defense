@@ -2,7 +2,7 @@
 // Music is optional: drop assets/audio/bgm_main.mp3 in and it plays; without it the game is just silent music-wise.
 
 const KEY = 'td-audio-v1';
-const MUSIC_URL = 'assets/audio/bgm_main.mp3';
+const MUSIC = { main: 'assets/audio/bgm_main.mp3', boss: 'assets/audio/bgm_boss.mp3' };
 const SAMPLE_DIR = 'assets/audio/sfx/';
 const SAMPLES = { thud: 3, boom: 3, pop: 3, clink: 3, bell: 2, confirm: 3, pluck: 2, select: 1, coins: 2, slice: 2 }; // Kenney CC0, see sfx/LICENSE.txt
 const CROSSFADE = 1.6; // seconds of overlap when the loop restarts, hides the MP3 loop gap
@@ -18,6 +18,87 @@ function loadSettings() {
   return { enabled: true, music: 0.5, sfx: 0.8 };
 }
 
+class MusicTrack {
+  constructor(mgr, url) {
+    this.mgr = mgr;
+    this.url = url;
+    this.pair = null;
+    this.cur = 0;
+    this.fading = false;
+    this.missing = false;
+    this.level = 0;
+    this.out = mgr.ctx.createGain(); // per-track level, used to crossfade main <-> boss
+    this.out.gain.value = 0;
+    this.out.connect(mgr.musicGain);
+  }
+
+  build() {
+    const c = this.mgr.ctx;
+    this.pair = [0, 1].map(() => {
+      const el = new Audio(this.url);
+      el.preload = 'auto';
+      el.addEventListener('error', () => { this.missing = true; });
+      const src = c.createMediaElementSource(el); // through Web Audio so volume also works on iOS
+      const gain = c.createGain();
+      gain.gain.value = 0;
+      src.connect(gain);
+      gain.connect(this.out);
+      return { el, gain };
+    });
+    this.pair[0].gain.gain.value = 1;
+  }
+
+  fadeTo(level, secs) {
+    this.level = level;
+    const g = this.out.gain, t = this.mgr.ctx.currentTime;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(g.value, t);
+    g.linearRampToValueAtTime(level, t + secs);
+    if (level === 0) {
+      // let it fade out, then stop (unless it was asked to come back meanwhile)
+      setTimeout(() => { if (this.level === 0) this.pause(); }, secs * 1000 + 100);
+    }
+  }
+
+  play() {
+    if (this.missing) return;
+    if (!this.pair) this.build();
+    this.pair[this.cur].el.play().catch(() => {});
+    if (this.fading) this.pair[1 - this.cur].el.play().catch(() => {});
+  }
+
+  pause() {
+    if (!this.pair) return;
+    for (const p of this.pair) p.el.pause();
+  }
+
+  // Crossfade into a fresh copy shortly before the track ends.
+  tick() {
+    if (!this.pair || this.missing || this.level === 0) return;
+    const a = this.pair[this.cur];
+    const d = a.el.duration;
+    if (!Number.isFinite(d) || d < CROSSFADE * 3) {
+      a.el.loop = true; // too short to crossfade: plain loop
+      return;
+    }
+    if (!this.fading && !a.el.paused && a.el.currentTime >= d - CROSSFADE) {
+      const b = this.pair[1 - this.cur];
+      b.el.currentTime = 0;
+      b.el.play().catch(() => {});
+      const t = this.mgr.ctx.currentTime;
+      b.gain.gain.cancelScheduledValues(t);
+      b.gain.gain.setValueAtTime(0, t);
+      b.gain.gain.linearRampToValueAtTime(1, t + CROSSFADE);
+      a.gain.gain.cancelScheduledValues(t);
+      a.gain.gain.setValueAtTime(1, t);
+      a.gain.gain.linearRampToValueAtTime(0, t + CROSSFADE);
+      this.fading = true;
+      this.cur = 1 - this.cur;
+      setTimeout(() => { a.el.pause(); this.fading = false; }, CROSSFADE * 1000 + 100);
+    }
+  }
+}
+
 class SoundManager {
   constructor() {
     const s = loadSettings();
@@ -29,12 +110,11 @@ class SoundManager {
     this.sfxGain = null;
     this.musicGain = null;
     this.duckGain = null;
-    this.tracks = null;
-    this.cur = 0;
-    this.musicMissing = false;
-    this.fading = false;
     this.last = {};
     this.noiseBuf = null;
+    this.music = null;
+    this.mode = 'main';
+    this.timer = null;
     this.samples = {};
     this.samplesRequested = false;
     document.addEventListener('visibilitychange', () => {
@@ -98,68 +178,39 @@ class SoundManager {
   }
 
   // ---------- music ----------
+  // Two optional tracks: 'main' (normal waves) and 'boss' (while a boss is on the field).
+  // Each is a looping pair of <audio> elements crossfaded into each other so the loop has no gap.
   startMusic() {
     this.init();
-    if (!this.ctx || this.musicMissing) return;
-    if (this.tracks) { this.resumeMusic(); return; } // already created (e.g. autoplay was blocked once)
-    this.tracks = [0, 1].map(() => {
-      const el = new Audio(MUSIC_URL);
-      el.preload = 'auto';
-      el.addEventListener('error', () => { this.musicMissing = true; this.stopTimer(); });
-      const src = this.ctx.createMediaElementSource(el); // routed through Web Audio so volume works on iOS too
-      const gain = this.ctx.createGain();
-      gain.gain.value = 0;
-      src.connect(gain);
-      gain.connect(this.musicGain);
-      return { el, gain };
-    });
-    const first = this.tracks[0];
-    first.gain.gain.value = 1;
-    if (this.enabled) first.el.play().catch(() => {});
-    this.timer = setInterval(() => this.tickLoop(), 200);
+    if (!this.ctx) return;
+    if (!this.music) {
+      this.music = {};
+      for (const [mode, url] of Object.entries(MUSIC)) this.music[mode] = new MusicTrack(this, url);
+      this.timer = setInterval(() => {
+        if (this.enabled && !document.hidden) for (const m of Object.values(this.music)) m.tick();
+      }, 200);
+    }
+    this.setMusicMode('main', true);
   }
 
-  stopTimer() {
-    if (this.timer) { clearInterval(this.timer); this.timer = null; }
-  }
-
-  // Crossfade into a fresh copy shortly before the track ends so the loop has no gap.
-  tickLoop() {
-    if (!this.tracks || !this.enabled || document.hidden) return;
-    const a = this.tracks[this.cur];
-    const d = a.el.duration;
-    if (!Number.isFinite(d) || d < CROSSFADE * 3) {
-      a.el.loop = true; // too short to crossfade: plain loop
-      return;
-    }
-    if (!this.fading && !a.el.paused && a.el.currentTime >= d - CROSSFADE) {
-      const b = this.tracks[1 - this.cur];
-      b.el.currentTime = 0;
-      b.el.play().catch(() => {});
-      const t = this.ctx.currentTime;
-      b.gain.gain.cancelScheduledValues(t);
-      b.gain.gain.setValueAtTime(0, t);
-      b.gain.gain.linearRampToValueAtTime(1, t + CROSSFADE);
-      a.gain.gain.cancelScheduledValues(t);
-      a.gain.gain.setValueAtTime(1, t);
-      a.gain.gain.linearRampToValueAtTime(0, t + CROSSFADE);
-      this.fading = true;
-      this.cur = 1 - this.cur;
-      setTimeout(() => { a.el.pause(); this.fading = false; }, CROSSFADE * 1000 + 100);
-    }
+  // Crossfade between the normal and the boss track.
+  setMusicMode(mode, force = false) {
+    if (!this.music || !this.music[mode]) return;
+    if (mode === this.mode && !force) return;
+    this.mode = mode;
+    for (const [name, m] of Object.entries(this.music)) m.fadeTo(name === mode ? 1 : 0, name === mode ? 1.0 : 1.6);
+    this.resumeMusic();
   }
 
   pauseMusic() {
-    if (!this.tracks) return;
-    for (const t of this.tracks) t.el.pause();
+    if (!this.music) return;
+    for (const m of Object.values(this.music)) m.pause();
   }
 
   resumeMusic() {
-    if (!this.tracks || !this.enabled || this.musicMissing) return;
+    if (!this.music || !this.enabled) return;
     if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
-    const t = this.tracks[this.cur];
-    t.el.play().catch(() => {});
-    if (this.fading) this.tracks[1 - this.cur].el.play().catch(() => {});
+    this.music[this.mode || 'main'].play();
   }
 
   // Lower the music while a question is on screen, or fade it for the end screen.
