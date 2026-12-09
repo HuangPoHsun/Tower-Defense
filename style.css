@@ -863,3 +863,6 @@ body {
 .audio-panel label { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 800; color: #334155; }
 .audio-panel input[type="range"] { flex: 1; min-width: 0; accent-color: #0ea5e9; }
 .audio-panel .link-btn { margin: 0; justify-content: center; }
+
+.upg-warn { display: inline-block; margin-top: 4px; color: #b45309; font-weight: 800; font-size: 0.9em; }
+.upg-warn .icon, .upg-warn svg { width: 1em; height: 1em; vertical-align: -0.12em; }

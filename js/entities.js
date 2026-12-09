@@ -175,6 +175,8 @@ export class Tower {
     this.level = 1;
     this.maxLevel = 3;
     this.totalSpent = this.baseConfig.cost;
+    this.upgradeFails = 0; // consecutive wrong answers on this tower's upgrade quiz
+    this.upgradeLocked = false; // two in a row: this tower can no longer be upgraded
     this.tile = tile;
     this.scene = scene;
     this.position = position.clone();
