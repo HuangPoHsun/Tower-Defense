@@ -1,0 +1,15 @@
+# Cloudflare Pages caching rules
+# Models/textures and the vendored three.js rarely change: cache for a week.
+# Code and markup are revalidated on every load so a new deploy is picked up immediately.
+/assets/*
+  Cache-Control: public, max-age=604800
+/vendor/*
+  Cache-Control: public, max-age=604800
+/js/*
+  Cache-Control: no-cache
+/style.css
+  Cache-Control: no-cache
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
