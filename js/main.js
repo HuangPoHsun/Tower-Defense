@@ -235,6 +235,8 @@ btnUpgSell.addEventListener('click', () => {
   state.gold += selectedPlacedTower.getSellValue();
   const idx = towers.indexOf(selectedPlacedTower);
   if (idx !== -1) towers.splice(idx, 1);
+  selectedPlacedTower.playSellFx();
+  fx.coinFly(selectedPlacedTower.position, 3);
   selectedPlacedTower.destroy();
   selectPlacedTower(null);
   updateHUD();
@@ -399,6 +401,7 @@ btnNextWave.addEventListener('click', () => {
   state.waveActive = true;
   state.spawnQueue = 4 + state.wave * 2;
   state.spawnTimer = 0;
+  if (state.wave === 5 || state.wave === 10) showToast(`${I('alert')} 本波最後會出現 Boss！`, 2200);
   updateHUD();
 });
 
@@ -457,6 +460,39 @@ function updateRangePreview() {
   rangeIndicator.userData.fillMat.color.setHex(color);
   rangeIndicator.userData.borderMat.color.setHex(color);
   rangeIndicator.visible = true;
+}
+
+// ---- Soft glow on every free build tile (tinted by the selected tower; red when unaffordable) ----
+const MARK_CAP = 160;
+const markGeo = new THREE.PlaneGeometry(1.7, 1.7);
+markGeo.rotateX(-Math.PI / 2);
+const markMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.25, depthWrite: false });
+const buildMarks = new THREE.InstancedMesh(markGeo, markMat, MARK_CAP);
+buildMarks.frustumCulled = false;
+buildMarks.renderOrder = 3;
+buildMarks.count = 0;
+scene.add(buildMarks);
+const _markM = new THREE.Matrix4();
+let markRefreshT = 0;
+function updateBuildMarks(dt) {
+  const show = !state.gameOver && !selectedPlacedTower;
+  if (!show) { buildMarks.visible = false; return; }
+  markRefreshT -= dt;
+  if (markRefreshT <= 0) {
+    markRefreshT = 0.2;
+    let n = 0;
+    for (const t of buildableTiles) {
+      if (t.userData.hasTower || t.userData.obstacle || n >= MARK_CAP) continue;
+      _markM.makeTranslation(t.position.x, 0.215, t.position.z);
+      buildMarks.setMatrixAt(n++, _markM);
+    }
+    buildMarks.count = n;
+    buildMarks.instanceMatrix.needsUpdate = true;
+    const cfg = TOWER_CONFIG[state.selectedTower];
+    markMat.color.setHex(state.gold >= cfg.cost ? cfg.color : 0x94a3b8);
+  }
+  buildMarks.visible = buildMarks.count > 0;
+  markMat.opacity = 0.13 + 0.12 * (0.5 + 0.5 * Math.sin(performance.now() * 0.004));
 }
 
 function getTileFromPointer(clientX, clientY) {
@@ -606,10 +642,12 @@ function renderStars(victory) {
     void el.offsetWidth;
     if (i < earned) el.classList.add('on');
   });
+  const result = earned;
   const note = document.getElementById('end-stars-note');
   note.textContent = victory
     ? `生命 ${state.lives}/10 · 答題正確率 ${Math.round(acc * 100)}%`
     : '通關即可獲得星星，再試一次吧！';
+  return result;
 }
 
 function renderMistakeReview() {
@@ -641,6 +679,65 @@ function renderMistakeReview() {
   box.classList.remove('hidden');
 }
 
+// ---- Boss entrance: banner, dark red vignette, camera punch-in ----
+const bossBanner = document.getElementById('boss-banner');
+const bossVignette = document.getElementById('boss-vignette');
+const bossIntro = { t: 0, dur: 2.0 };
+function startBossIntro() {
+  bossIntro.t = bossIntro.dur;
+  bossBanner.classList.remove('show');
+  bossVignette.classList.remove('show');
+  void bossBanner.offsetWidth;
+  bossBanner.classList.add('show');
+  bossVignette.classList.add('show');
+  fx.shake(0.22, 0.6);
+  sound.playWrong();
+}
+function updateBossIntro(dt) {
+  if (bossIntro.t <= 0) return;
+  bossIntro.t = Math.max(0, bossIntro.t - dt);
+  const k = 1 - bossIntro.t / bossIntro.dur;
+  camera.zoom = 1 + 0.1 * Math.sin(Math.min(1, k * 1.4) * Math.PI);
+  camera.updateProjectionMatrix();
+  if (bossIntro.t === 0) {
+    camera.zoom = 1;
+    camera.updateProjectionMatrix();
+    bossBanner.classList.remove('show');
+    bossVignette.classList.remove('show');
+  }
+}
+
+// ---- Victory fireworks (3D bursts above the board + DOM confetti over the modal) ----
+const fireworks = { t: 0, next: 0 };
+const FIREWORK_COLORS = [0xfde047, 0xf472b6, 0x60a5fa, 0x4ade80, 0xfb923c, 0xc084fc];
+function launchConfetti(count) {
+  const colors = ['#fde047', '#f472b6', '#60a5fa', '#4ade80', '#fb923c', '#c084fc'];
+  for (let i = 0; i < count; i++) {
+    const el = document.createElement('div');
+    el.className = 'confetti';
+    el.style.left = `${Math.random() * 100}vw`;
+    el.style.background = colors[i % colors.length];
+    el.style.animationDuration = `${2.6 + Math.random() * 2}s`;
+    el.style.animationDelay = `${Math.random() * 1.2}s`;
+    el.style.setProperty('--drift', `${(Math.random() - 0.5) * 160}px`);
+    el.style.setProperty('--spin', `${360 + Math.random() * 540}deg`);
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 7000);
+  }
+}
+const _fwPos = new THREE.Vector3();
+function updateFireworks(dt) {
+  if (fireworks.t <= 0) return;
+  fireworks.t -= dt;
+  fireworks.next -= dt;
+  if (fireworks.next > 0) return;
+  fireworks.next = 0.35 + Math.random() * 0.25;
+  _fwPos.set((Math.random() - 0.5) * 18, 5 + Math.random() * 4, (Math.random() - 0.5) * 12);
+  const color = FIREWORK_COLORS[Math.floor(Math.random() * FIREWORK_COLORS.length)];
+  fx.burst(_fwPos, { count: 46, color, speed: 6, size: 0.2, life: 1.2, gravity: 3.5, up: 1 });
+  fx.burst(_fwPos, { count: 14, color: 0xffffff, speed: 3, size: 0.14, life: 0.9, gravity: 3 });
+}
+
 function showEndModal(victory) {
   state.gameOver = true;
   const endModal = document.getElementById('end-modal');
@@ -651,8 +748,12 @@ function showEndModal(victory) {
   document.getElementById('end-correct').textContent = state.correctCount;
   document.getElementById('end-wave').textContent = state.wave;
   renderMistakeReview();
-  renderStars(victory);
+  const earned = renderStars(victory);
   endModal.classList.remove('hidden');
+  if (victory) {
+    fireworks.t = 4 + earned * 1.5;
+    launchConfetti(30 + earned * 25);
+  }
 }
 
 // Main Game Loop
@@ -689,6 +790,7 @@ function animate(now) {
           kind = 'tank';
         }
         enemies.push(new Enemy(state.wave, scene, kind));
+        if (kind === 'boss') startBossIntro();
         state.spawnQueue -= 1;
         state.spawnTimer = 1.1;
       }
@@ -746,6 +848,9 @@ function animate(now) {
     }
   }
 
+  updateBossIntro(dt);
+  updateFireworks(dt);
+  updateBuildMarks(dt);
   fx.update(dt);
   ambient.update(dt);
   world.update(dt);

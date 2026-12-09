@@ -385,10 +385,23 @@ export function createScene(container) {
   const rangeIndicator = new THREE.Group();
   const rangeFillGeo = new THREE.CircleGeometry(1, 48);
   rangeFillGeo.rotateX(-Math.PI / 2);
+  // Radial gradient (clear centre -> tinted edge) so the reach reads as a soft area, not a flat disc.
+  const rangeCanvas = document.createElement('canvas');
+  rangeCanvas.width = rangeCanvas.height = 128;
+  const rctx = rangeCanvas.getContext('2d');
+  const grad = rctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,255,255,0.03)');
+  grad.addColorStop(0.65, 'rgba(255,255,255,0.14)');
+  grad.addColorStop(1, 'rgba(255,255,255,0.42)');
+  rctx.fillStyle = grad;
+  rctx.fillRect(0, 0, 128, 128);
+  const rangeTex = new THREE.CanvasTexture(rangeCanvas);
+  rangeTex.colorSpace = THREE.SRGBColorSpace;
   const rangeFillMat = new THREE.MeshBasicMaterial({
     color: 0x38bdf8,
+    map: rangeTex,
     transparent: true,
-    opacity: 0.2,
+    opacity: 1,
     depthWrite: false,
   });
   const rangeFill = new THREE.Mesh(rangeFillGeo, rangeFillMat);

@@ -261,7 +261,8 @@ class FX {
 
   // ---------- floating text ----------
   floatText(pos, text, kind = 'dmg') {
-    if (this.texts.length >= 28 && kind === 'dmg') return;
+    const isDmg = kind.startsWith('dmg');
+    if (this.texts.length >= 28 && isDmg) return;
     let el = this.freeTexts.pop();
     if (!el) {
       el = document.createElement('div');
@@ -274,10 +275,50 @@ class FX {
       el,
       pos: pos.clone(),
       t: 0,
-      dur: kind === 'dmg' ? 0.8 : 1.15,
-      rise: kind === 'dmg' ? 1.4 : 1.8,
+      dur: isDmg ? (kind === 'dmg big' ? 1.0 : 0.8) : 1.15,
+      rise: isDmg ? (kind === 'dmg big' ? 1.9 : 1.4) : 1.8,
       ox: (Math.random() - 0.5) * 22,
     });
+  }
+
+  // Gold coins that fly from a world position to the HUD gold counter.
+  coinFly(pos, count = 3) {
+    const target = document.querySelector('.hud-stat.gold');
+    if (!target) return;
+    if (!this.flyActive) this.flyActive = 0;
+    const room = 30 - this.flyActive;
+    if (room <= 0) return;
+    this.camera.updateMatrixWorld();
+    _v.copy(pos);
+    _v.y += 0.8;
+    _v.project(this.camera);
+    const sx = (_v.x * 0.5 + 0.5) * window.innerWidth;
+    const sy = (-_v.y * 0.5 + 0.5) * window.innerHeight;
+    const tr = target.getBoundingClientRect();
+    const tx = tr.left + tr.width * 0.15;
+    const ty = tr.top + tr.height / 2;
+    const n = Math.min(count, room);
+    for (let i = 0; i < n; i++) {
+      const el = document.createElement('div');
+      el.className = 'fly-coin';
+      this.layer.appendChild(el);
+      this.flyActive++;
+      const jx = (Math.random() - 0.5) * 50;
+      const midX = sx + (tx - sx) * 0.35 + jx;
+      const midY = Math.min(sy, ty) - 60 - Math.random() * 40;
+      const anim = el.animate([
+        { transform: `translate(${sx}px, ${sy}px) translate(-50%, -50%) scale(0.5)`, opacity: 1 },
+        { transform: `translate(${midX}px, ${midY}px) translate(-50%, -50%) scale(1.1)`, opacity: 1, offset: 0.4 },
+        { transform: `translate(${tx}px, ${ty}px) translate(-50%, -50%) scale(0.6)`, opacity: 0.9 },
+      ], { duration: 650 + Math.random() * 150, delay: i * 55, easing: 'cubic-bezier(0.4, 0, 0.6, 1)', fill: 'backwards' });
+      anim.onfinish = () => {
+        el.remove();
+        this.flyActive--;
+        if (i === n - 1) {
+          target.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 220 });
+        }
+      };
+    }
   }
 
   // ---------- screen effects ----------
