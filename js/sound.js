@@ -5,6 +5,7 @@ const KEY = 'td-audio-v1';
 const MUSIC = { main: 'assets/audio/bgm_main.mp3', boss: 'assets/audio/bgm_boss.mp3' };
 const SAMPLE_DIR = 'assets/audio/sfx/';
 const SAMPLES = { thud: 3, boom: 3, pop: 3, clink: 3, bell: 2, confirm: 3, pluck: 2, select: 1, coins: 2, slice: 2 }; // Kenney CC0, see sfx/LICENSE.txt
+const JINGLES = { win: 'assets/audio/jingle_win.mp3', lose: 'assets/audio/jingle_lose.mp3' }; // optional end-of-game stingers
 const CROSSFADE = 1.6; // seconds of overlap when the loop restarts, hides the MP3 loop gap
 
 function loadSettings() {
@@ -235,13 +236,21 @@ class SoundManager {
     for (const [name, n] of Object.entries(SAMPLES)) {
       this.samples[name] = [];
       for (let i = 0; i < n; i++) {
-        fetch(`${SAMPLE_DIR}${name}${i}.mp3`)
-          .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
-          .then((ab) => this.ctx.decodeAudioData(ab))
-          .then((buf) => this.samples[name].push(buf))
-          .catch(() => {});
+        this.fetchSample(name, `${SAMPLE_DIR}${name}${i}.mp3`);
       }
     }
+    for (const [name, url] of Object.entries(JINGLES)) {
+      this.samples[name] = [];
+      this.fetchSample(name, url);
+    }
+  }
+
+  fetchSample(name, url) {
+    fetch(url)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
+      .then((ab) => this.ctx.decodeAudioData(ab))
+      .then((buf) => this.samples[name].push(buf))
+      .catch(() => {});
   }
 
   // Plays a random variant of a recorded effect; returns false when none is loaded (caller falls back to synth).
@@ -430,12 +439,14 @@ class SoundManager {
 
   playVictory() {
     if (!this.ready()) return;
+    if (this.sample('win', { vol: 1, jitter: 0 })) return;
     [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => this.tone({ f, dur: 0.16, type: 'triangle', vol: 0.12, delay: i * 0.11 }));
     [1046.5, 1318.5, 1568].forEach((f) => this.tone({ f, dur: 0.9, type: 'triangle', vol: 0.09, delay: 0.6 }));
   }
 
   playDefeat() {
     if (!this.ready()) return;
+    if (this.sample('lose', { vol: 1, jitter: 0 })) return;
     [440, 349.23, 293.66, 220].forEach((f, i) => this.tone({ f, dur: 0.4, type: 'triangle', vol: 0.1, delay: i * 0.3 }));
   }
 }

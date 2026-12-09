@@ -759,7 +759,7 @@ function updateFireworks(dt) {
 
 function showEndModal(victory) {
   state.gameOver = true;
-  sound.duck(true, 0.25);
+  sound.duck(true, 0.1);
   if (victory) sound.playVictory(); else sound.playDefeat();
   const endModal = document.getElementById('end-modal');
   document.getElementById('end-title').innerHTML = victory ? `${I('trophy')} 恭喜過關！` : `${I('frown')} 城堡被攻破了`;
