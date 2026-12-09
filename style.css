@@ -672,3 +672,20 @@ body {
   .toast { top: 38px; font-size: 12px; padding: 4px 12px; }
   .combo-badge { top: 78px; font-size: 16px; padding: 4px 12px; }
 }
+
+/* Inline SVG icons (js/icons.js) */
+.ic { width: 1.15em; height: 1.15em; vertical-align: -0.2em; flex: none; }
+.ic-wrap { display: inline-flex; align-items: center; }
+.ic-coin { color: #f59e0b; }
+.hud-stat .ic { width: 1.2em; height: 1.2em; }
+.hud-stat.score .ic { color: #f59e0b; }
+.hud-btn .ic { width: 18px; height: 18px; color: #475569; vertical-align: middle; }
+.t-icon .ic { width: 22px; height: 22px; color: #64748b; }
+.t-cost .ic { width: 0.95em; height: 0.95em; vertical-align: -0.12em; }
+.upg-btn .ic { width: 1.1em; height: 1.1em; }
+.upg-btn .ic-coin { color: #fde68a; }
+.map-btn .ic, .primary-btn .ic, .action-btn .ic { width: 1.15em; height: 1.15em; }
+.quiz-badge .ic, #end-title .ic, .modal-card h1 .ic { vertical-align: -0.15em; }
+.toast .ic, .combo-badge .ic { vertical-align: -0.2em; }
+.combo-badge .ic { color: #b45309; }
+@media (max-width: 600px) { .t-icon .ic { width: 16px; height: 16px; } }

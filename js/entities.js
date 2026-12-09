@@ -68,12 +68,12 @@ export class HitEffect {
 }
 
 export const TOWER_CONFIG = {
-  arrow:     { icon: '🏹', name: '弓箭塔', cost: 50,  range: 5.5, cooldown: 0.7,  damage: 22, color: 0xf59e0b, projColor: 0xfbbf24 },
-  magic:     { icon: '🔮', name: '魔法塔', cost: 80,  range: 4.8, cooldown: 1.3,  damage: 40, splash: 2.2, color: 0x8b5cf6, projColor: 0xc084fc },
-  ice:       { icon: '❄️', name: '冰凍塔', cost: 70,  range: 4.5, cooldown: 1.1,  damage: 14, slow: 0.5, color: 0x06b6d4, projColor: 0x67e8f9 },
-  fire:      { icon: '🔥', name: '火焰塔', cost: 90,  range: 4.2, cooldown: 0.45, damage: 18, color: 0xef4444, projColor: 0xf97316 },
-  lightning: { icon: '⚡', name: '雷電塔', cost: 100, range: 6.5, cooldown: 1.0,  damage: 55, color: 0xeab308, projColor: 0xfef08a },
-  cannon:    { icon: '💣', name: '砲彈塔', cost: 120, range: 5.0, cooldown: 1.8,  damage: 70, splash: 2.8, color: 0x334155, projColor: 0xff6b35 },
+  arrow:     { name: '弓箭塔', cost: 50,  range: 5.5, cooldown: 0.7,  damage: 22, color: 0xf59e0b, projColor: 0xfbbf24 },
+  magic:     { name: '魔法塔', cost: 80,  range: 4.8, cooldown: 1.3,  damage: 40, splash: 2.2, color: 0x8b5cf6, projColor: 0xc084fc },
+  ice:       { name: '冰凍塔', cost: 70,  range: 4.5, cooldown: 1.1,  damage: 14, slow: 0.5, color: 0x06b6d4, projColor: 0x67e8f9 },
+  fire:      { name: '火焰塔', cost: 90,  range: 4.2, cooldown: 0.45, damage: 18, color: 0xef4444, projColor: 0xf97316 },
+  lightning: { name: '雷電塔', cost: 100, range: 6.5, cooldown: 1.0,  damage: 55, color: 0xeab308, projColor: 0xfef08a },
+  cannon:    { name: '砲彈塔', cost: 120, range: 5.0, cooldown: 1.8,  damage: 70, splash: 2.8, color: 0x334155, projColor: 0xff6b35 },
 };
 
 const MARKER_GEO = new THREE.CylinderGeometry(0.92, 0.98, 0.1, 28);

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>99乘法王國：3D 塔防大冒險</title>
-  <link rel="stylesheet" href="style.css?v=14" />
+  <link rel="stylesheet" href="style.css?v=15" />
   <script type="importmap">
     {
       "imports": {
@@ -19,12 +19,12 @@
 
   <!-- Top HUD -->
   <div id="hud-top">
-    <div class="hud-stat lives" title="城堡生命">❤️ <span class="hud-label">生命</span> <span id="lives-val">10</span></div>
-    <div class="hud-stat gold" title="金幣">🪙 <span class="hud-label">金幣</span> <span id="gold-val">120</span></div>
-    <div class="hud-stat wave" title="波數">🌊 <span class="hud-label">波數</span> <span id="wave-val">1</span>/<span id="max-wave-val">10</span></div>
-    <div class="hud-stat score" title="答對題數">⭐ <span class="hud-label">答對</span> <span id="correct-val">0</span></div>
-    <button id="btn-quality" class="hud-btn" title="畫質">✨</button>
-    <button id="btn-sound" class="hud-btn" title="開關音效">🔊</button>
+    <div class="hud-stat lives" title="城堡生命"><span data-icon="heart"></span> <span class="hud-label">生命</span> <span id="lives-val">10</span></div>
+    <div class="hud-stat gold" title="金幣"><span data-icon="coin"></span> <span class="hud-label">金幣</span> <span id="gold-val">120</span></div>
+    <div class="hud-stat wave" title="波數"><span data-icon="wave"></span> <span class="hud-label">波數</span> <span id="wave-val">1</span>/<span id="max-wave-val">10</span></div>
+    <div class="hud-stat score" title="答對題數"><span data-icon="star"></span> <span class="hud-label">答對</span> <span id="correct-val">0</span></div>
+    <button id="btn-quality" class="hud-btn" title="畫質"><span data-icon="sparkles"></span></button>
+    <button id="btn-sound" class="hud-btn" title="開關音效"><span data-icon="volume"></span></button>
   </div>
 
   <!-- Floating Toast Message -->
@@ -34,14 +34,14 @@
   <!-- Tower Upgrade Panel -->
   <div id="upgrade-panel" class="upgrade-panel hidden">
     <div class="upgrade-info">
-      <span id="upg-title" class="upg-title">🏹 弓箭塔 Lv.1</span>
+      <span id="upg-title" class="upg-title">弓箭塔 Lv.1</span>
       <span id="upg-stats" class="upg-stats">攻擊 22 · 射程 5.5</span>
     </div>
     <div class="upgrade-actions">
-      <button id="btn-upg-gold" class="upg-btn gold">⬆️ 升級 (🪙 40)</button>
-      <button id="btn-upg-quiz" class="upg-btn quiz">🧠 答題半價 (🪙 20)</button>
-      <button id="btn-upg-sell" class="upg-btn sell">💰 拆除 (+25)</button>
-      <button id="btn-upg-close" class="upg-btn close">✕</button>
+      <button id="btn-upg-gold" class="upg-btn gold"><span data-icon="arrowUp"></span> 升級 (<span data-icon="coin"></span> 40)</button>
+      <button id="btn-upg-quiz" class="upg-btn quiz"><span data-icon="bulb"></span> 答題半價 (<span data-icon="coin"></span> 20)</button>
+      <button id="btn-upg-sell" class="upg-btn sell"><span data-icon="tag"></span> 拆除 (+25)</button>
+      <button id="btn-upg-close" class="upg-btn close"><span data-icon="x"></span></button>
     </div>
   </div>
 
@@ -49,43 +49,43 @@
   <div id="hud-bottom">
     <div class="tower-palette">
       <button class="tower-btn active" data-type="arrow">
-        <span class="t-icon">🏹</span>
+        <span class="t-icon"><span data-icon="tower"></span></span>
         <span class="t-name">弓箭塔</span>
-        <span class="t-cost">🪙 50</span>
+        <span class="t-cost"><span data-icon="coin"></span> 50</span>
       </button>
       <button class="tower-btn" data-type="magic">
-        <span class="t-icon">🔮</span>
+        <span class="t-icon"><span data-icon="tower"></span></span>
         <span class="t-name">魔法塔</span>
-        <span class="t-cost">🪙 80</span>
+        <span class="t-cost"><span data-icon="coin"></span> 80</span>
       </button>
       <button class="tower-btn" data-type="ice">
-        <span class="t-icon">❄️</span>
+        <span class="t-icon"><span data-icon="tower"></span></span>
         <span class="t-name">冰凍塔</span>
-        <span class="t-cost">🪙 70</span>
+        <span class="t-cost"><span data-icon="coin"></span> 70</span>
       </button>
       <button class="tower-btn" data-type="fire">
-        <span class="t-icon">🔥</span>
+        <span class="t-icon"><span data-icon="tower"></span></span>
         <span class="t-name">火焰塔</span>
-        <span class="t-cost">🪙 90</span>
+        <span class="t-cost"><span data-icon="coin"></span> 90</span>
       </button>
       <button class="tower-btn" data-type="lightning">
-        <span class="t-icon">⚡</span>
+        <span class="t-icon"><span data-icon="tower"></span></span>
         <span class="t-name">雷電塔</span>
-        <span class="t-cost">🪙 100</span>
+        <span class="t-cost"><span data-icon="coin"></span> 100</span>
       </button>
       <button class="tower-btn" data-type="cannon">
-        <span class="t-icon">💣</span>
+        <span class="t-icon"><span data-icon="tower"></span></span>
         <span class="t-name">砲彈塔</span>
-        <span class="t-cost">🪙 120</span>
+        <span class="t-cost"><span data-icon="coin"></span> 120</span>
       </button>
     </div>
 
     <div class="action-buttons">
       <button id="btn-math-boost" class="action-btn math-btn">
-        ⚡ 乘法大招
+        <span data-icon="bolt"></span> 乘法大招
       </button>
       <button id="btn-next-wave" class="action-btn wave-btn">
-        ▶️ 開始下一波
+        <span data-icon="play"></span> 開始下一波
       </button>
     </div>
   </div>
@@ -93,15 +93,15 @@
   <!-- Start / Mode Selection Modal -->
   <div id="start-modal" class="modal">
     <div class="modal-card">
-      <h1>🏰 99乘法王國：3D 塔防大冒險</h1>
+      <h1><span data-icon="castle"></span> 99乘法王國：3D 塔防大冒險</h1>
       <p class="subtitle">蓋起防禦塔保護城堡，答對九九乘法題目就能獲得金幣！</p>
 
       <div class="mode-section">
         <h3>選擇冒險地圖：</h3>
         <div class="map-grid" id="map-selector">
-          <button class="map-btn selected" data-map="grass">🌿 草原迷宮</button>
-          <button class="map-btn" data-map="canyon">🏜️ 螺旋峽谷</button>
-          <button class="map-btn" data-map="volcano">🌋 火山Z字谷</button>
+          <button class="map-btn selected" data-map="grass"><span data-icon="leaf"></span> 草原迷宮</button>
+          <button class="map-btn" data-map="canyon"><span data-icon="mountain"></span> 螺旋峽谷</button>
+          <button class="map-btn" data-map="volcano"><span data-icon="flame"></span> 火山Z字谷</button>
         </div>
 
         <h3>選擇要練習的乘法表：</h3>
@@ -120,14 +120,14 @@
         </div>
       </div>
 
-      <button id="btn-start-game" class="primary-btn">🚀 開始冒險！</button>
+      <button id="btn-start-game" class="primary-btn"><span data-icon="rocket"></span> 開始冒險！</button>
     </div>
   </div>
 
   <!-- Multiplication Quiz Modal -->
   <div id="quiz-modal" class="modal hidden">
     <div class="modal-card quiz-card">
-      <div class="quiz-badge">🧠 九九乘法挑戰</div>
+      <div class="quiz-badge"><span data-icon="bulb"></span> 九九乘法挑戰</div>
       <div id="quiz-question" class="quiz-question">7 × 8 = ?</div>
       <div id="quiz-options" class="quiz-options"></div>
       <div id="quiz-feedback" class="quiz-feedback hidden"></div>
@@ -137,7 +137,7 @@
   <!-- Game Over / Victory Modal -->
   <div id="end-modal" class="modal hidden">
     <div class="modal-card">
-      <h1 id="end-title">🎉 勝利！</h1>
+      <h1 id="end-title"><span data-icon="trophy"></span> 勝利！</h1>
       <p id="end-desc" class="subtitle">你成功守護了乘法王國！</p>
       <div id="end-stars" class="end-stars">
         <span class="star">★</span><span class="star">★</span><span class="star">★</span>
@@ -148,11 +148,11 @@
         <div>抵達波數：<span id="end-wave">1</span> 波</div>
       </div>
       <div id="end-review" class="end-review hidden">
-        <h3>📝 本局錯題複習</h3>
+        <h3><span data-icon="notepad"></span> 本局錯題複習</h3>
         <ul id="end-review-list" class="review-list"></ul>
-        <p id="end-review-empty" class="review-empty hidden">🎉 全部答對，沒有錯題！</p>
+        <p id="end-review-empty" class="review-empty hidden"><span data-icon="sparkles"></span> 全部答對，沒有錯題！</p>
       </div>
-      <button id="btn-restart" class="primary-btn">🔄 再玩一次</button>
+      <button id="btn-restart" class="primary-btn"><span data-icon="refresh"></span> 再玩一次</button>
     </div>
   </div>
 
