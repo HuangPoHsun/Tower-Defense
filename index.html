@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>99乘法王國：3D 塔防大冒險</title>
-  <link rel="stylesheet" href="style.css?v=18" />
+  <link rel="stylesheet" href="style.css?v=19" />
   <script type="importmap">
     {
       "imports": {
@@ -24,10 +24,15 @@
     <div class="hud-stat wave" title="波數"><span data-icon="wave"></span> <span class="hud-label">波數</span> <span id="wave-val">1</span>/<span id="max-wave-val">10</span></div>
     <div class="hud-stat score" title="答對題數"><span data-icon="star"></span> <span class="hud-label">答對</span> <span id="correct-val">0</span></div>
     <button id="btn-quality" class="hud-btn" title="畫質"><span data-icon="sparkles"></span></button>
-    <button id="btn-sound" class="hud-btn" title="開關音效"><span data-icon="volume"></span></button>
+    <button id="btn-sound" class="hud-btn" title="音樂與音效"><span data-icon="volume"></span></button>
   </div>
 
   <!-- Floating Toast Message -->
+  <div id="audio-panel" class="audio-panel hidden">
+    <label>音樂 <input type="range" id="vol-music" min="0" max="100" step="1" /></label>
+    <label>音效 <input type="range" id="vol-sfx" min="0" max="100" step="1" /></label>
+    <button id="btn-mute" class="link-btn">全部靜音</button>
+  </div>
   <div id="toast" class="toast hidden"></div>
   <div id="combo-badge" class="combo-badge"></div>
   <div id="boss-vignette" class="boss-vignette"></div>

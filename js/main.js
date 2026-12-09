@@ -8,6 +8,7 @@ import { fx } from './fx.js';
 import { createPost, detectDefaultQuality } from './post.js';
 import { I, renderIcons } from './icons.js';
 import { initProgressUI } from './progress-ui.js';
+import { initAudioUI } from './audio-ui.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 renderIcons();
@@ -142,7 +143,6 @@ const waveEl = document.getElementById('wave-val');
 const correctEl = document.getElementById('correct-val');
 const btnNextWave = document.getElementById('btn-next-wave');
 const btnMathBoost = document.getElementById('btn-math-boost');
-const btnSound = document.getElementById('btn-sound');
 const toastEl = document.getElementById('toast');
 let toastTimer = null;
 
@@ -237,6 +237,7 @@ btnUpgSell.addEventListener('click', () => {
   const idx = towers.indexOf(selectedPlacedTower);
   if (idx !== -1) towers.splice(idx, 1);
   selectedPlacedTower.playSellFx();
+  sound.playSell();
   fx.coinFly(selectedPlacedTower.position, 3);
   selectedPlacedTower.destroy();
   selectPlacedTower(null);
@@ -366,6 +367,7 @@ initProgressUI({ onChange: refreshWeakMode });
 
 document.getElementById('btn-start-game').addEventListener('click', () => {
   sound.init();
+  sound.startMusic();
   startModal.classList.add('hidden');
   updateHUD();
 });
@@ -408,10 +410,7 @@ btnQuality.addEventListener('click', () => {
 });
 syncQualityButton();
 
-btnSound.addEventListener('click', () => {
-  sound.enabled = !sound.enabled;
-  btnSound.innerHTML = sound.enabled ? I('volume') : I('volumeOff');
-});
+initAudioUI();
 
 btnNextWave.addEventListener('click', () => {
   if (state.waveActive || state.gameOver) return;
@@ -419,6 +418,7 @@ btnNextWave.addEventListener('click', () => {
   state.waveActive = true;
   state.spawnQueue = 4 + state.wave * 2;
   state.spawnTimer = 0;
+  sound.playWaveStart();
   if (state.wave === 5 || state.wave === 10) showToast(`${I('alert')} 本波最後會出現 Boss！`, 2200);
   updateHUD();
 });
@@ -709,7 +709,8 @@ function startBossIntro() {
   bossBanner.classList.add('show');
   bossVignette.classList.add('show');
   fx.shake(0.22, 0.6);
-  sound.playWrong();
+  sound.playBossWarning();
+  sound.setMusicMode('boss');
 }
 function updateBossIntro(dt) {
   if (bossIntro.t <= 0) return;
@@ -758,6 +759,8 @@ function updateFireworks(dt) {
 
 function showEndModal(victory) {
   state.gameOver = true;
+  sound.duck(true, 0.1);
+  if (victory) sound.playVictory(); else sound.playDefeat();
   const endModal = document.getElementById('end-modal');
   document.getElementById('end-title').innerHTML = victory ? `${I('trophy')} 恭喜過關！` : `${I('frown')} 城堡被攻破了`;
   document.getElementById('end-desc').textContent = victory
@@ -858,6 +861,7 @@ function animate(now) {
     // Check wave completion
     if (state.waveActive && state.spawnQueue === 0 && enemies.length === 0) {
       state.waveActive = false;
+      sound.setMusicMode('main');
       if (state.wave >= state.maxWaves) {
         showEndModal(true);
       } else {

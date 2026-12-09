@@ -1,0 +1,4 @@
+Sound samples in this folder are from Kenney's "Impact Sounds", "Interface Sounds" and "RPG Audio" packs
+(https://www.kenney.nl), released under Creative Commons Zero (CC0 1.0):
+http://creativecommons.org/publicdomain/zero/1.0/
+Converted to mono MP3 and trimmed; crediting Kenney is appreciated but not required.

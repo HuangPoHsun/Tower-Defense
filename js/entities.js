@@ -321,7 +321,7 @@ export class Tower {
     effects.push(new HitEffect(this.position, 0xfacc15, 1.8, this.scene, 0.6));
     effects.push(new PillarEffect(this.position, this.level === 3 ? 0xfde047 : 0x7dd3fc, this.scene));
     this.pop = 1;
-    sound.playBuild();
+    sound.playUpgrade();
     return true;
   }
 
