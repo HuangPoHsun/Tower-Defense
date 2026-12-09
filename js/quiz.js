@@ -1,5 +1,6 @@
 import { sound } from './sound.js';
 import { I } from './icons.js';
+import { progress } from './progress.js';
 
 export class MultiplicationQuiz {
   constructor(onResult) {
@@ -40,7 +41,7 @@ export class MultiplicationQuiz {
 
   aValues() {
     const span = (lo, hi) => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
-    if (this.range === 'all') return span(2, 9);
+    if (this.range === 'all' || this.range === 'weak') return span(2, 9);
     if (this.range === '2-5') return span(2, 5);
     if (this.range === '6-9') return span(6, 9);
     return [parseInt(this.range, 10) || 2];
@@ -50,16 +51,28 @@ export class MultiplicationQuiz {
   // questions answered right 3+ times in a row come up less. Never the same question twice in a row.
   pickQuestion() {
     const pool = [];
+    // "weak" mode: only facts this device has struggled with (plus a few still-learning ones for variety)
+    const weakMode = this.range === 'weak';
+    const g = weakMode ? progress.groups() : null;
+    const allowed = weakMode ? new Map([...g.weak.map((f) => [`${f.a}×${f.b}`, 3]), ...g.learning.map((f) => [`${f.a}×${f.b}`, 1])]) : null;
+    const useWeak = weakMode && allowed.size > 1;
     for (const a of this.aValues()) {
       for (let b = 1; b <= 9; b++) {
         const key = `${a}×${b}`;
         if (key === this.lastKey) continue;
-        const s = this.skill.get(key);
+        if (useWeak && !allowed.has(key)) continue;
+        // this session's results, else what the saved record says about this fact
+        let s = this.skill.get(key);
+        if (!s) {
+          const p = progress.get(a, b);
+          if (p) s = { seen: p.s, wrong: p.s - p.c, streak: p.k };
+        }
         let w = 1.5; // unseen
         if (s) {
           w = 0.5 + 2.5 * (s.wrong / s.seen);
           if (s.streak >= 3) w *= 0.35;
         }
+        if (useWeak) w *= allowed.get(key);
         pool.push({ a, b, w });
       }
     }
@@ -174,6 +187,7 @@ export class MultiplicationQuiz {
     this.skill.set(key, sk);
     this.stats.total += 1;
     if (isCorrect) this.stats.correct += 1;
+    progress.record(a, b, isCorrect);
     const card = this.modal.querySelector('.quiz-card');
     if (card) card.classList.add(isCorrect ? 'ok' : 'bad');
     if (isCorrect) {
