@@ -77,7 +77,8 @@ class MusicTrack {
     if (!this.pair || this.missing || this.level === 0) return;
     const a = this.pair[this.cur];
     const d = a.el.duration;
-    if (!Number.isFinite(d) || d < CROSSFADE * 3) {
+    if (!Number.isFinite(d)) return; // metadata not loaded yet
+    if (d < CROSSFADE * 3) {
       a.el.loop = true; // too short to crossfade: plain loop
       return;
     }
