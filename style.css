@@ -552,10 +552,10 @@ body {
 
 /* Tower palette thumbnails */
 .tower-thumb {
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   display: block;
-  margin: -4px 0 -3px;
+  margin: -6px 0 -4px;
   pointer-events: none;
   filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.25));
 }
@@ -621,13 +621,24 @@ body {
     grid-template-columns: repeat(6, 1fr);
     gap: 3px;
   }
+  /* Phones: icons + numbers only in the top bar, no tower names in the dock */
+  .hud-stat .hud-label { display: none; }
+  .hud-stat { gap: 3px; }
+  .t-name { display: none; }
+  /* Compact upgrade panel: title row + one row of buttons, so it covers less of the board */
+  .upgrade-panel {
+    bottom: 96px; padding: 6px 8px; gap: 4px;
+    flex-direction: column; align-items: stretch; width: min(96vw, 380px);
+  }
+  .upgrade-info { flex-direction: row; justify-content: space-between; align-items: baseline; }
+  .upgrade-actions { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 4px; flex-wrap: nowrap; }
+  .upg-btn { padding: 6px 3px; font-size: 11px; }
   .tower-btn { padding: 3px 1px; }
   .t-icon { font-size: 14px; }
-  .tower-thumb { width: 30px; height: 30px; margin: -3px 0 -2px; }
+  .tower-thumb { width: 30px; height: 30px; margin: -3px 0 1px; }
   .combo-badge { font-size: 16px; padding: 5px 14px; top: 100px; }
   .end-stars .star { font-size: 44px; }
-  .t-name { font-size: 10px; }
-  .t-cost { font-size: 9px; }
+  .t-cost { font-size: 10px; }
 
   .action-buttons {
     width: 100%;
@@ -643,3 +654,38 @@ body {
   .quiz-question { font-size: 36px; }
   .quiz-opt-btn { padding: 14px; font-size: 22px; }
 }
+
+/* Short screens (phones held sideways): give the battlefield back its height */
+@media (max-height: 480px) and (orientation: landscape) {
+  #hud-top { height: 32px; padding: 0 10px; }
+  .hud-stat .hud-label { display: none; }
+  .hud-stat { font-size: 15px; gap: 3px; }
+  .hud-btn { width: 26px; height: 26px; font-size: 14px; }
+  #hud-bottom { padding: 3px 8px; gap: 6px; }
+  .tower-palette { max-width: 400px; gap: 4px; }
+  .tower-btn { padding: 2px 2px; }
+  .t-name { display: none; }
+  .tower-thumb { width: 30px; height: 30px; margin: -3px 0 1px; }
+  .t-cost { font-size: 10px; }
+  .action-btn { padding: 6px 10px; font-size: 12px; }
+  .upgrade-panel { bottom: 56px; padding: 5px 10px; gap: 8px; }
+  .toast { top: 38px; font-size: 12px; padding: 4px 12px; }
+  .combo-badge { top: 78px; font-size: 16px; padding: 4px 12px; }
+}
+
+/* Inline SVG icons (js/icons.js) */
+.ic { width: 1.15em; height: 1.15em; vertical-align: -0.2em; flex: none; }
+.ic-wrap { display: inline-flex; align-items: center; }
+.ic-coin { color: #f59e0b; }
+.hud-stat .ic { width: 1.2em; height: 1.2em; }
+.hud-stat.score .ic { color: #f59e0b; }
+.hud-btn .ic { width: 18px; height: 18px; color: #475569; vertical-align: middle; }
+.t-icon .ic { width: 22px; height: 22px; color: #64748b; }
+.t-cost .ic { width: 0.95em; height: 0.95em; vertical-align: -0.12em; }
+.upg-btn .ic { width: 1.1em; height: 1.1em; }
+.upg-btn .ic-coin { color: #fde68a; }
+.map-btn .ic, .primary-btn .ic, .action-btn .ic { width: 1.15em; height: 1.15em; }
+.quiz-badge .ic, #end-title .ic, .modal-card h1 .ic { vertical-align: -0.15em; }
+.toast .ic, .combo-badge .ic { vertical-align: -0.2em; }
+.combo-badge .ic { color: #b45309; }
+@media (max-width: 600px) { .t-icon .ic { width: 16px; height: 16px; } }

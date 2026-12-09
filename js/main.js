@@ -6,10 +6,12 @@ import { sound } from './sound.js';
 import { preloadModels, disposeObject } from './models.js';
 import { fx } from './fx.js';
 import { createPost, detectDefaultQuality } from './post.js';
+import { I, renderIcons } from './icons.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
+renderIcons();
 const container = document.getElementById('game-container');
-const { scene, camera, renderer, controls, buildableTiles, hoverRing, rangeIndicator, loadMap, mapGroup, clouds, ambient, dirLight } = createScene(container);
+const { scene, camera, renderer, controls, buildableTiles, hoverRing, rangeIndicator, loadMap, mapGroup, clouds, ambient, world, dirLight } = createScene(container);
 fx.init(scene, camera);
 const post = createPost(renderer, scene, camera, dirLight);
 post.setQuality(detectDefaultQuality());
@@ -38,11 +40,19 @@ function renderTowerThumbnails() {
     key.position.set(3, 6, 4);
     sc.add(key);
     const cam = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
-    cam.position.set(2.4, 2.3, 3.1);
-    cam.lookAt(0, 0.95, 0);
+    const thumbDir = new THREE.Vector3(2.4, 1.35, 3.1).normalize();
     document.querySelectorAll('.tower-btn').forEach((btn) => {
       const tw = new Tower(btn.dataset.type, new THREE.Vector3(0, 0, 0), sc, null, { animateBuild: false });
       tw.mesh.position.y = 0;
+      // Frame each tower by its own bounds: the tall ones (crystal, snowflake) used to be cut off.
+      tw.mesh.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(tw.mesh);
+      const ctr = box.getCenter(new THREE.Vector3());
+      const sz = box.getSize(new THREE.Vector3());
+      const fitH = Math.max(sz.y, sz.x * 1.3) * 1.08;
+      const dist = fitH / 2 / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+      cam.position.copy(ctr).addScaledVector(thumbDir, dist);
+      cam.lookAt(ctr);
       r.render(sc, cam);
       const img = document.createElement('img');
       img.className = 'tower-thumb';
@@ -96,7 +106,7 @@ function setNum(el, v) {
 
 const comboBadge = document.getElementById('combo-badge');
 function showCombo(text) {
-  comboBadge.textContent = text;
+  comboBadge.innerHTML = text;
   comboBadge.classList.remove('show');
   void comboBadge.offsetWidth;
   comboBadge.classList.add('show');
@@ -136,7 +146,7 @@ const toastEl = document.getElementById('toast');
 let toastTimer = null;
 
 function showToast(msg, duration = 2200) {
-  toastEl.textContent = msg;
+  toastEl.innerHTML = msg;
   toastEl.classList.remove('hidden');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toastEl.classList.add('hidden'), duration);
@@ -160,23 +170,24 @@ function selectPlacedTower(tower) {
     return;
   }
   const lvLabel = tower.level >= tower.maxLevel ? 'Lv.MAX' : `Lv.${tower.level}`;
-  upgTitle.textContent = `${tower.baseConfig.icon} ${tower.baseConfig.name} ${lvLabel}`;
+  const tint = `#${tower.baseConfig.color.toString(16).padStart(6, '0')}`;
+  upgTitle.innerHTML = `<span class="ic-wrap" style="color:${tint}">${I('tower')}</span> ${tower.baseConfig.name} ${lvLabel}`;
   upgStats.textContent = `攻擊 ${tower.config.damage} · 射程 ${tower.config.range}`;
 
   const upgCost = tower.getUpgradeCost();
   if (upgCost === null) {
-    btnUpgGold.textContent = '⭐ 已滿級';
+    btnUpgGold.innerHTML = `${I('star')} 已滿級`;
     btnUpgGold.disabled = true;
     btnUpgQuiz.classList.add('hidden');
   } else {
     const halfCost = Math.round(upgCost / 2);
-    btnUpgGold.textContent = `⬆️ 升級 (🪙 ${upgCost})`;
+    btnUpgGold.innerHTML = `${I('arrowUp')} 升級 (${I('coin')} ${upgCost})`;
     btnUpgGold.disabled = state.gold < upgCost;
     btnUpgQuiz.classList.remove('hidden');
-    btnUpgQuiz.textContent = `🧠 答題半價 (🪙 ${halfCost})`;
+    btnUpgQuiz.innerHTML = `${I('bulb')} 答題半價 (${I('coin')} ${halfCost})`;
     btnUpgQuiz.disabled = state.gold < halfCost;
   }
-  btnUpgSell.textContent = `💰 拆除 (+${tower.getSellValue()})`;
+  btnUpgSell.innerHTML = `${I('tag')} 拆除 (+${tower.getSellValue()})`;
   upgradePanel.classList.remove('hidden');
 
   // Show selected tower's live attack range
@@ -205,8 +216,8 @@ btnUpgQuiz.addEventListener('click', () => {
   if (state.gold < halfCost) return;
   const towerRef = selectedPlacedTower;
   quiz.open({
-    badge: `⬆️ ${towerRef.baseConfig.name}半價升級挑戰`,
-    successMsg: `🎉 答對了！半價升級成功！`,
+    badge: `${I('arrowUp')} ${towerRef.baseConfig.name}半價升級挑戰`,
+    successMsg: `${I('sparkles')} 答對了！半價升級成功！`,
     onResult: (isCorrect) => {
       if (isCorrect && state.gold >= halfCost && towerRef.level < towerRef.maxLevel) {
         state.gold -= halfCost;
@@ -239,17 +250,17 @@ function updateSkillButton() {
   let label;
   let disabled;
   if (state.skillPending) {
-    label = '🧠 作答中…';
+    label = `${I('bulb')} 作答中…`;
     disabled = true;
   } else if (state.skillCooldown > 0) {
-    label = `⏳ 冷卻中 (${Math.ceil(state.skillCooldown)}s)`;
+    label = `${I('hourglass')} 冷卻中 (${Math.ceil(state.skillCooldown)}s)`;
     disabled = true;
   } else {
-    label = '⚡ 乘法大招';
+    label = `${I('bolt')} 乘法大招`;
     disabled = state.gameOver;
   }
   if (label !== skillLabelShown) {
-    btnMathBoost.textContent = label;
+    btnMathBoost.innerHTML = label;
     skillLabelShown = label;
   }
   if (disabled !== skillDisabledShown) {
@@ -306,7 +317,7 @@ function handleBoostResult(isCorrect) {
         fx.burst(new THREE.Vector3(gx, 0.4, gz), { count: 8, color: 0xfef08a, speed: 3, size: 0.12, life: 0.5, gravity: 6 });
       }
     }
-    showCombo(state.combo > 1 ? `🔥 連擊 x${state.combo}！` : '⚡ 大招命中！');
+    showCombo(state.combo > 1 ? `${I('flame')} 連擊 x${state.combo}！` : `${I('bolt')} 大招命中！`);
     updateHUD();
   } else {
     state.combo = 0;
@@ -367,19 +378,19 @@ btnMathBoost.addEventListener('click', () => {
 const btnQuality = document.getElementById('btn-quality');
 function syncQualityButton() {
   const high = post.level === 'high';
-  btnQuality.textContent = high ? '✨' : '🔅';
+  btnQuality.innerHTML = high ? I('sparkles') : I('sunDim');
   btnQuality.title = high ? '畫質：高（光暈特效）— 點擊切換為省電' : '畫質：省電 — 點擊切換為高畫質';
 }
 btnQuality.addEventListener('click', () => {
   post.setQuality(post.level === 'high' ? 'low' : 'high');
   syncQualityButton();
-  showToast(post.level === 'high' ? '✨ 高畫質（光暈特效）' : '🔅 省電畫質', 1400);
+  showToast(post.level === 'high' ? `${I('sparkles')} 高畫質（光暈特效）` : `${I('sunDim')} 省電畫質`, 1400);
 });
 syncQualityButton();
 
 btnSound.addEventListener('click', () => {
   sound.enabled = !sound.enabled;
-  btnSound.textContent = sound.enabled ? '🔊' : '🔇';
+  btnSound.innerHTML = sound.enabled ? I('volume') : I('volumeOff');
 });
 
 btnNextWave.addEventListener('click', () => {
@@ -507,16 +518,16 @@ window.addEventListener('click', (e) => {
   // Clicking a tree or rock triggers a 9x9 multiplication challenge to clear it!
   if (targetTile.userData.obstacle) {
     clearPendingBuild();
-    const label = targetTile.userData.obstacleType === 'tree' ? '🌲 樹木' : '🪨 石頭';
+    const label = targetTile.userData.obstacleType === 'tree' ? `${I('tree')} 樹木` : `${I('rock')} 石頭`;
     if (targetTile.userData.locked) {
       sound.playWrong();
-      showToast(`🔒 這格${label}已答錯 2 次，永久鎖定無法移除了！`);
+      showToast(`${I('lock')} 這格${label}已答錯 2 次，永久鎖定無法移除了！`);
       return;
     }
     const remaining = 2 - targetTile.userData.wrongCount;
     quiz.open({
-      badge: `🪓 清除${label}挑戰（剩餘 ${remaining} 次機會）`,
-      successMsg: `🎉 答對了！成功移除${label}，現在可以蓋塔了！`,
+      badge: `${I('axe')} 清除${label}挑戰（剩餘 ${remaining} 次機會）`,
+      successMsg: `${I('sparkles')} 答對了！成功移除${label}，現在可以蓋塔了！`,
       onResult: (isCorrect) => {
         if (!targetTile.userData.obstacle) return;
         if (isCorrect) {
@@ -543,9 +554,9 @@ window.addEventListener('click', (e) => {
                 child.material.color.multiplyScalar(0.45);
               }
             });
-            showToast(`🔒 答錯 2 次！這格${label}已永久鎖定，無法移除了！`, 2800);
+            showToast(`${I('lock')} 答錯 2 次！這格${label}已永久鎖定，無法移除了！`, 2800);
           } else {
-            showToast(`⚠️ 答錯了！這格${label}只剩最後 1 次機會喔！`);
+            showToast(`${I('alert')} 答錯了！這格${label}只剩最後 1 次機會喔！`);
           }
           updateRangePreview();
         }
@@ -559,7 +570,7 @@ window.addEventListener('click', (e) => {
     pendingTile = targetTile;
     hoveredTile = targetTile;
     updateRangePreview();
-    showToast('👆 再點一次同一格即可建造', 1600);
+    showToast(`${I('tap')} 再點一次同一格即可建造`, 1600);
     return;
   }
   pendingTile = null;
@@ -633,7 +644,7 @@ function renderMistakeReview() {
 function showEndModal(victory) {
   state.gameOver = true;
   const endModal = document.getElementById('end-modal');
-  document.getElementById('end-title').textContent = victory ? '🎉 恭喜過關！' : '😢 城堡被攻破了';
+  document.getElementById('end-title').innerHTML = victory ? `${I('trophy')} 恭喜過關！` : `${I('frown')} 城堡被攻破了`;
   document.getElementById('end-desc').textContent = victory
     ? '你用九九乘法守護了整個王國！'
     : '別灰心，多練習幾次九九乘法再來挑戰吧！';
@@ -713,6 +724,7 @@ function animate(now) {
         if (e.reachedEnd) {
           state.lives = Math.max(0, state.lives - (e.lifeDamage || 1));
           fx.flash('#ef4444', 280, 0.35);
+          world.castleHit();
           fx.shake(0.18, 0.3);
           if (state.lives <= 0) showEndModal(false);
         } else {
@@ -736,6 +748,7 @@ function animate(now) {
 
   fx.update(dt);
   ambient.update(dt);
+  world.update(dt);
   fx.applyShake(dt);
   post.render();
 }

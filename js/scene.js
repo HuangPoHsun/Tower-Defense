@@ -11,6 +11,7 @@ import {
   createCloudTexture,
 } from './textures.js';
 import { cloneModel, tintModel } from './models.js';
+import { createWorld } from './world.js';
 import { createAmbient } from './ambient.js';
 
 // 10x10 grid: 0 = grass (buildable), 1 = path, 2 = castle, 3 = tree obstacle, 4 = rock obstacle
@@ -138,7 +139,9 @@ export function createScene(container) {
     camera.updateProjectionMatrix();
 
     // Scale camera distance tightly so the 10x10 board fills the viewport between the slim top/bottom bars
-    const scale = aspect < 1.15 ? 1.15 / Math.max(aspect, 0.55) : 1.0;
+    // On short landscape screens the HUD bars eat a big share of the height, so pull back a little.
+    const shortPad = window.innerHeight < 480 ? 1.12 : 1;
+    const scale = (aspect < 1.15 ? 1.15 / Math.max(aspect, 0.55) : 1.0) * shortPad;
     const baseY = 21 * scale;
     const baseZ = 17.5 * scale;
     const targetZ = aspect < 1.0 ? 1.2 * scale : 0.8;
@@ -227,6 +230,7 @@ export function createScene(container) {
   const mapGroup = new THREE.Group();
   scene.add(mapGroup);
   const ambient = createAmbient(scene);
+  const world = createWorld(scene);
   const buildableTiles = [];
   // Seamless tile geometry (no ugly grid gaps)
   const tileGeo = new THREE.BoxGeometry(TILE_SIZE * 1.002, 0.4, TILE_SIZE * 1.002);
@@ -245,6 +249,7 @@ export function createScene(container) {
     hemiLight.intensity = light.hemiI;
     renderer.toneMappingExposure = light.exposure;
     ambient.reset();
+    world.setMap(mapId); // must run before the castle is placed below (it resets the castle beacon)
 
     scene.background = createSkyTexture(cfg.colors.skyTop, cfg.colors.skyBottom);
     scene.fog = new THREE.Fog(cfg.colors.fog, 38, 82);
@@ -344,10 +349,16 @@ export function createScene(container) {
           roadDetail.position.set(pos.x, 0.12, pos.z);
           mapGroup.add(roadDetail);
         } else if (type === 2) {
-          const glbCastle = cloneModel('castle', 0.95);
+          const CASTLE_SCALE = 1.3; // bigger than a tile on purpose: it is the thing you defend
+          const glbCastle = cloneModel('castle', CASTLE_SCALE);
           const castle = glbCastle || createCastleMesh(stoneTex, woodTex, roofTex);
           castle.position.set(pos.x, 0.2, pos.z);
+          if (glbCastle) {
+            castle.userData.isGlbCastle = true;
+            castle.userData.baseScale = CASTLE_SCALE;
+          }
           mapGroup.add(castle);
+          world.setCastle(castle, pos, mapGroup);
         }
       }
     }
@@ -398,7 +409,7 @@ export function createScene(container) {
     fitCameraToBoard();
   });
 
-  return { scene, camera, renderer, controls, buildableTiles, hoverRing, rangeIndicator, loadMap, mapGroup, clouds, ambient, dirLight, hemiLight };
+  return { scene, camera, renderer, controls, buildableTiles, hoverRing, rangeIndicator, loadMap, mapGroup, clouds, ambient, world, dirLight, hemiLight };
 }
 
 function createSkyTexture(topColor, bottomColor) {

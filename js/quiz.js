@@ -1,4 +1,5 @@
 import { sound } from './sound.js';
+import { I } from './icons.js';
 
 export class MultiplicationQuiz {
   constructor(onResult) {
@@ -125,8 +126,8 @@ export class MultiplicationQuiz {
     this.optionsEl.innerHTML = '';
 
     const retry = this.pickRetry();
-    const baseBadge = options.badge || '⚡ 乘法大招挑戰';
-    this.badgeEl.textContent = retry ? `${baseBadge}　📌 再試一次！` : baseBadge;
+    const baseBadge = options.badge || `${I('bolt')} 乘法大招挑戰`;
+    this.badgeEl.innerHTML = retry ? `${baseBadge}　${I('pin')} 再試一次！` : baseBadge;
     const q = retry || this.pickQuestion();
     const { a, b } = q;
     const product = a * b;
@@ -174,14 +175,14 @@ export class MultiplicationQuiz {
     if (isCorrect) {
       btn.classList.add('correct');
       sound.playCorrect();
-      this.feedbackEl.textContent = this.currentSuccessMsg
+      this.feedbackEl.innerHTML = this.currentSuccessMsg
         ? `${this.currentSuccessMsg} (${a} × ${b} = ${product})`
-        : `⚡ 答對了！${a} × ${b} = ${product}！全場雷擊 + 攻速加倍！`;
+        : `${I('bolt')} 答對了！${a} × ${b} = ${product}！全場雷擊 + 攻速加倍！`;
       if (retry) {
         retry.need -= 1;
         if (retry.need <= 0) {
           this.retries.delete(key);
-          this.feedbackEl.textContent += ' 🌟 這題學會了！';
+          this.feedbackEl.innerHTML += ` ${I('star')} 這題學會了！`;
         } else {
           retry.wait = 3;
         }
@@ -193,7 +194,7 @@ export class MultiplicationQuiz {
       this.retries.set(key, { a, b, need: 2, wait: 2, form: this.currentForm });
       const prev = this.mistakes.get(key);
       this.mistakes.set(key, { a, b, answer: product, count: prev ? prev.count + 1 : 1 });
-      this.feedbackEl.textContent = `💡 差一點點！${a} × ${b} = ${product} 喔！`;
+      this.feedbackEl.innerHTML = `${I('bulb')} 差一點點！${a} × ${b} = ${product} 喔！`;
       this.feedbackEl.style.color = '#dc2626';
       Array.from(this.optionsEl.children).forEach((child) => {
         if (parseInt(child.textContent, 10) === answer) {

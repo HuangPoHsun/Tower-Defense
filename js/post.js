@@ -14,8 +14,7 @@ export function detectDefaultQuality() {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved === 'high' || saved === 'low') return saved;
   } catch (e) { /* storage may be unavailable */ }
-  const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-  return coarse ? 'low' : 'high';
+  return 'high'; // full quality by default on every device; players can switch to power-saving themselves
 }
 
 export function createPost(renderer, scene, camera, dirLight) {
