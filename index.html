@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>99乘法王國：3D 塔防大冒險</title>
-  <link rel="stylesheet" href="style.css?v=8" />
+  <link rel="stylesheet" href="style.css?v=9" />
   <script type="importmap">
     {
       "imports": {
@@ -23,11 +23,13 @@
     <div class="hud-stat gold" title="金幣">🪙 金幣 <span id="gold-val">120</span></div>
     <div class="hud-stat wave" title="波數">🌊 波數 <span id="wave-val">1</span>/<span id="max-wave-val">10</span></div>
     <div class="hud-stat score" title="答對題數">⭐ 答對 <span id="correct-val">0</span></div>
+    <button id="btn-quality" class="hud-btn" title="畫質">✨</button>
     <button id="btn-sound" class="hud-btn" title="開關音效">🔊</button>
   </div>
 
   <!-- Floating Toast Message -->
   <div id="toast" class="toast hidden"></div>
+  <div id="combo-badge" class="combo-badge"></div>
 
   <!-- Tower Upgrade Panel -->
   <div id="upgrade-panel" class="upgrade-panel hidden">
@@ -137,6 +139,10 @@
     <div class="modal-card">
       <h1 id="end-title">🎉 勝利！</h1>
       <p id="end-desc" class="subtitle">你成功守護了乘法王國！</p>
+      <div id="end-stars" class="end-stars">
+        <span class="star">★</span><span class="star">★</span><span class="star">★</span>
+      </div>
+      <div id="end-stars-note" class="end-stars-note"></div>
       <div class="end-stats">
         <div>答對題數：<span id="end-correct">0</span> 題</div>
         <div>抵達波數：<span id="end-wave">1</span> 波</div>

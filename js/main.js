@@ -4,14 +4,103 @@ import { Tower, Enemy, TOWER_CONFIG, effects, HitEffect } from './entities.js';
 import { MultiplicationQuiz } from './quiz.js';
 import { sound } from './sound.js';
 import { preloadModels, disposeObject } from './models.js';
+import { fx } from './fx.js';
+import { createPost, detectDefaultQuality } from './post.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const container = document.getElementById('game-container');
-const { scene, camera, renderer, controls, buildableTiles, hoverRing, rangeIndicator, loadMap, mapGroup, clouds } = createScene(container);
+const { scene, camera, renderer, controls, buildableTiles, hoverRing, rangeIndicator, loadMap, mapGroup, clouds, ambient, dirLight } = createScene(container);
+fx.init(scene, camera);
+const post = createPost(renderer, scene, camera, dirLight);
+post.setQuality(detectDefaultQuality());
 
 let activeMapId = 'grass';
 preloadModels().then(() => {
   loadMap(activeMapId);
+  renderTowerThumbnails();
 });
+
+// Render each tower once into a small image for the build palette (replaces the emoji icon).
+function renderTowerThumbnails() {
+  let r = null;
+  try {
+    const size = 128;
+    r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    r.setPixelRatio(1);
+    r.setSize(size, size);
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    const pmrem = new THREE.PMREMGenerator(r);
+    const sc = new THREE.Scene();
+    sc.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    sc.environmentIntensity = 0.6;
+    sc.add(new THREE.HemisphereLight(0xffffff, 0x94a3b8, 1.5));
+    const key = new THREE.DirectionalLight(0xfff1d6, 2.2);
+    key.position.set(3, 6, 4);
+    sc.add(key);
+    const cam = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
+    cam.position.set(2.4, 2.3, 3.1);
+    cam.lookAt(0, 0.95, 0);
+    document.querySelectorAll('.tower-btn').forEach((btn) => {
+      const tw = new Tower(btn.dataset.type, new THREE.Vector3(0, 0, 0), sc, null, { animateBuild: false });
+      tw.mesh.position.y = 0;
+      r.render(sc, cam);
+      const img = document.createElement('img');
+      img.className = 'tower-thumb';
+      img.alt = '';
+      img.src = r.domElement.toDataURL('image/png');
+      const icon = btn.querySelector('.t-icon');
+      icon.textContent = '';
+      icon.appendChild(img);
+      tw.destroy();
+    });
+    pmrem.dispose();
+  } catch (err) {
+    console.warn('tower thumbnails skipped', err);
+  } finally {
+    if (r) {
+      r.dispose();
+      r.forceContextLoss();
+    }
+  }
+}
+
+// Animated number counter + pop for HUD values
+const numState = new WeakMap();
+function setNum(el, v) {
+  let st = numState.get(el);
+  if (!st) {
+    st = { cur: Number(el.textContent) || 0, target: Number(el.textContent) || 0, raf: 0 };
+    numState.set(el, st);
+  }
+  if (st.target === v) return;
+  const from = st.cur;
+  st.target = v;
+  el.classList.remove('pop-up', 'pop-down');
+  void el.offsetWidth;
+  el.classList.add(v >= from ? 'pop-up' : 'pop-down');
+  cancelAnimationFrame(st.raf);
+  if (Math.abs(v - from) <= 3) {
+    st.cur = v;
+    el.textContent = v;
+    return;
+  }
+  const t0 = performance.now();
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / 350);
+    st.cur = Math.round(from + (v - from) * k);
+    el.textContent = st.cur;
+    if (k < 1) st.raf = requestAnimationFrame(step);
+  };
+  st.raf = requestAnimationFrame(step);
+}
+
+const comboBadge = document.getElementById('combo-badge');
+function showCombo(text) {
+  comboBadge.textContent = text;
+  comboBadge.classList.remove('show');
+  void comboBadge.offsetWidth;
+  comboBadge.classList.add('show');
+}
 
 // Game State
 const state = {
@@ -171,9 +260,9 @@ function updateSkillButton() {
 
 function updateHUD() {
   livesEl.textContent = state.lives;
-  goldEl.textContent = state.gold;
+  setNum(goldEl, state.gold);
   waveEl.textContent = Math.max(1, state.wave);
-  correctEl.textContent = state.correctCount;
+  setNum(correctEl, state.correctCount);
   btnNextWave.disabled = state.waveActive || state.gameOver;
   updateSkillButton();
   document.querySelectorAll('.tower-btn').forEach((btn) => {
@@ -192,12 +281,31 @@ function handleBoostResult(isCorrect) {
     state.feverTimer = 8.0; // 8 seconds of 2x tower attack speed!
 
     // Lightning strike on all active enemies!
+    fx.flash('#fef9c3', 360, 0.8);
+    fx.shake(0.35, 0.55);
+    let struck = 0;
     for (const enemy of enemies) {
       if (!enemy.dead) {
+        struck++;
+        const hit = enemy.mesh.position.clone();
+        hit.y += 0.5;
+        const sky = new THREE.Vector3(hit.x + (Math.random() - 0.5) * 0.8, 13, hit.z);
+        fx.bolt(sky, hit, 0xfde047, 0.4);
+        fx.burst(hit, { count: 14, color: 0xfef08a, speed: 4, size: 0.14, life: 0.55, gravity: 6 });
         effects.push(new HitEffect(enemy.mesh.position, 0xfef08a, 2.5, scene, 0.85));
         enemy.takeDamage(45);
       }
     }
+    if (struck === 0) {
+      // nobody on the field: still call down a few bolts for the show
+      for (let i = 0; i < 5; i++) {
+        const gx = (Math.random() - 0.5) * 16;
+        const gz = (Math.random() - 0.5) * 16;
+        fx.bolt(new THREE.Vector3(gx, 13, gz), new THREE.Vector3(gx, 0.3, gz), 0xfde047, 0.4);
+        fx.burst(new THREE.Vector3(gx, 0.4, gz), { count: 8, color: 0xfef08a, speed: 3, size: 0.12, life: 0.5, gravity: 6 });
+      }
+    }
+    showCombo(state.combo > 1 ? `🔥 連擊 x${state.combo}！` : '⚡ 大招命中！');
     updateHUD();
   } else {
     state.combo = 0;
@@ -254,6 +362,19 @@ btnMathBoost.addEventListener('click', () => {
     },
   });
 });
+
+const btnQuality = document.getElementById('btn-quality');
+function syncQualityButton() {
+  const high = post.level === 'high';
+  btnQuality.textContent = high ? '✨' : '🔅';
+  btnQuality.title = high ? '畫質：高（光暈特效）— 點擊切換為省電' : '畫質：省電 — 點擊切換為高畫質';
+}
+btnQuality.addEventListener('click', () => {
+  post.setQuality(post.level === 'high' ? 'low' : 'high');
+  syncQualityButton();
+  showToast(post.level === 'high' ? '✨ 高畫質（光暈特效）' : '🔅 省電畫質', 1400);
+});
+syncQualityButton();
 
 btnSound.addEventListener('click', () => {
   sound.enabled = !sound.enabled;
@@ -463,6 +584,22 @@ window.addEventListener('click', (e) => {
   updateHUD();
 });
 
+function renderStars(victory) {
+  const acc = quiz.stats.total > 0 ? quiz.stats.correct / quiz.stats.total : 1;
+  const score = (state.lives / 10) * 0.5 + acc * 0.5;
+  const earned = !victory ? 0 : score >= 0.85 ? 3 : score >= 0.6 ? 2 : 1;
+  document.querySelectorAll('#end-stars .star').forEach((el, i) => {
+    el.classList.remove('on');
+    el.style.animationDelay = `${0.25 + i * 0.28}s`;
+    void el.offsetWidth;
+    if (i < earned) el.classList.add('on');
+  });
+  const note = document.getElementById('end-stars-note');
+  note.textContent = victory
+    ? `生命 ${state.lives}/10 · 答題正確率 ${Math.round(acc * 100)}%`
+    : '通關即可獲得星星，再試一次吧！';
+}
+
 function renderMistakeReview() {
   const box = document.getElementById('end-review');
   const list = document.getElementById('end-review-list');
@@ -502,6 +639,7 @@ function showEndModal(victory) {
   document.getElementById('end-correct').textContent = state.correctCount;
   document.getElementById('end-wave').textContent = state.wave;
   renderMistakeReview();
+  renderStars(victory);
   endModal.classList.remove('hidden');
 }
 
@@ -512,6 +650,7 @@ function animate(now) {
   const dt = Math.min((now - lastTime) / 1000, 0.1);
   lastTime = now;
 
+  fx.removeShake();
   controls.update();
 
   // Gently drift 3D clouds across the sky
@@ -545,8 +684,11 @@ function animate(now) {
 
     // Update towers (2x speed during fever mode!)
     if (state.feverTimer > 0) state.feverTimer -= dt;
-    const towerDt = state.feverTimer > 0 ? dt * 2 : dt;
+    const fever = state.feverTimer > 0;
+    fx.setFever(fever);
+    const towerDt = fever ? dt * 2 : dt;
     for (const tower of towers) {
+      tower.setFever(fever);
       tower.update(towerDt, enemies, projectiles, scene);
     }
 
@@ -569,6 +711,8 @@ function animate(now) {
       if (e.dead) {
         if (e.reachedEnd) {
           state.lives = Math.max(0, state.lives - (e.lifeDamage || 1));
+          fx.flash('#ef4444', 280, 0.35);
+          fx.shake(0.18, 0.3);
           if (state.lives <= 0) showEndModal(false);
         } else {
           state.gold += e.reward;
@@ -589,7 +733,10 @@ function animate(now) {
     }
   }
 
-  renderer.render(scene, camera);
+  fx.update(dt);
+  ambient.update(dt);
+  fx.applyShake(dt);
+  post.render();
 }
 
 requestAnimationFrame(animate);
