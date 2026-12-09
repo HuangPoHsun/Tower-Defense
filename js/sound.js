@@ -4,7 +4,8 @@
 const KEY = 'td-audio-v1';
 const MUSIC = { main: 'assets/audio/bgm_main.mp3', boss: 'assets/audio/bgm_boss.mp3' };
 const SAMPLE_DIR = 'assets/audio/sfx/';
-const SAMPLES = { thud: 3, boom: 3, pop: 3, clink: 3, bell: 2, confirm: 3, pluck: 2, select: 1, coins: 2, slice: 2 }; // Kenney CC0, see sfx/LICENSE.txt
+const SAMPLES = { thud: 3, boom: 3, pop: 3, clink: 3, bell: 2, confirm: 3, pluck: 2, select: 1, coins: 2, slice: 2,
+  fire: 1, ice: 1, zap: 1, magic: 1, cannon: 1, horn: 1, hit: 1 }; // Kenney (CC0) and MMAudio-generated (CC-BY-NC 4.0) recordings, see sfx/LICENSE.txt
 const JINGLES = { win: 'assets/audio/jingle_win.mp3', lose: 'assets/audio/jingle_lose.mp3' }; // optional end-of-game stingers
 const CROSSFADE = 1.6; // seconds of overlap when the loop restarts, hides the MP3 loop gap
 
@@ -344,22 +345,27 @@ class SoundManager {
         this.noise({ dur: 0.05, vol: 0.03, hp: 2500 });
         break;
       case 'magic':
+        if (this.sample('magic', { vol: 0.45 })) break;
         this.tone({ f: 600, f2: 1200, dur: 0.18, vol: 0.07 });
         this.tone({ f: 1800, dur: 0.1, vol: 0.03, delay: 0.05 });
         break;
       case 'ice':
+        if (this.sample('ice', { vol: 0.5 })) break;
         this.tone({ f: 1400, f2: 900, dur: 0.12, type: 'triangle', vol: 0.06 });
         this.noise({ dur: 0.08, vol: 0.03, hp: 5000 });
         break;
       case 'fire':
+        if (this.sample('fire', { vol: 0.55 })) break;
         this.noise({ dur: 0.14, vol: 0.07, lp: 1400 });
         this.tone({ f: 200, f2: 120, dur: 0.1, type: 'sawtooth', vol: 0.03, lp: 600 });
         break;
       case 'lightning':
+        if (this.sample('zap', { vol: 0.45 })) break;
         this.noise({ dur: 0.12, vol: 0.06, hp: 3000 });
         this.tone({ f: 1500, f2: 220, dur: 0.1, type: 'square', vol: 0.03, lp: 3000 });
         break;
       case 'cannon':
+        if (this.sample('cannon', { vol: 0.8 })) break;
         if (this.sample('boom', { vol: 0.9 })) this.tone({ f: 150, f2: 45, dur: 0.26, vol: 0.08 });
         else {
           this.tone({ f: 150, f2: 45, dur: 0.26, vol: 0.22 });
@@ -369,6 +375,12 @@ class SoundManager {
       default:
         this.tone({ f: 700, dur: 0.06, vol: 0.05 });
     }
+  }
+
+  // a projectile landing on an enemy
+  playHit() {
+    if (!this.gate('hit', 50) || !this.ready()) return;
+    this.sample('hit', { vol: 0.4, jitter: 0.1 });
   }
 
   playEnemyDefeat() {
@@ -424,6 +436,7 @@ class SoundManager {
 
   playWaveStart() {
     if (!this.ready()) return;
+    if (this.sample('horn', { vol: 0.5, jitter: 0 })) return;
     [392, 523.25, 659.25].forEach((f, i) => this.tone({ f, dur: i === 2 ? 0.35 : 0.14, type: 'square', vol: 0.05, lp: 2200, delay: i * 0.13 }));
   }
 

@@ -1,4 +1,14 @@
-Sound samples in this folder are from Kenney's "Impact Sounds", "Interface Sounds" and "RPG Audio" packs
-(https://www.kenney.nl), released under Creative Commons Zero (CC0 1.0):
-http://creativecommons.org/publicdomain/zero/1.0/
-Converted to mono MP3 and trimmed; crediting Kenney is appreciated but not required.
+Sound effects in this folder
+
+1) Kenney "Impact Sounds", "Interface Sounds" and "RPG Audio" packs (https://www.kenney.nl)
+   License: Creative Commons Zero (CC0 1.0) - http://creativecommons.org/publicdomain/zero/1.0/
+   Files: thud*, boom*, pop*, clink*, bell*, confirm*, pluck*, select*, coins*, slice*, hit*
+   Converted to mono MP3 and trimmed; crediting Kenney is appreciated but not required.
+
+2) Generated with MMAudio (https://github.com/hkchengrex/MMAudio)
+   Cheng et al., "Taming Multimodal Joint Training for High-Quality Video-to-Audio Synthesis", CVPR 2025.
+   The model checkpoints are released under CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/):
+   attribution required, NON-COMMERCIAL USE ONLY. Vocoder: NVIDIA BigVGAN v2 (MIT).
+   Files: fire0, ice0, zap0, magic0, cannon0, horn0
+   Generated from text prompts, then normalised / limited. If this project is ever used commercially,
+   replace these six files first (the game falls back to synthesized sounds if they are missing).
