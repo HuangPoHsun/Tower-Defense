@@ -132,6 +132,7 @@ const state = {
   gameOver: false,
 };
 
+const MAX_TOWERS = 10; // stacking endless level-1 towers must not beat upgrading
 const towers = [];
 const enemies = [];
 const projectiles = [];
@@ -660,6 +661,12 @@ window.addEventListener('click', (e) => {
       [{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }],
       { duration: 300 }
     );
+    return;
+  }
+
+  if (towers.length >= MAX_TOWERS) {
+    sound.playWrong();
+    showToast(`${I('alert')} 最多只能蓋 ${MAX_TOWERS} 座塔！把現有的塔升級，或賣掉一座再蓋。`, 2600);
     return;
   }
 
