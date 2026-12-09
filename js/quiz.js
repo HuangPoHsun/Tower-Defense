@@ -10,6 +10,7 @@ export class MultiplicationQuiz {
     this.optionsEl = document.getElementById('quiz-options');
     this.feedbackEl = document.getElementById('quiz-feedback');
     this.locked = false;
+    this.stats = { total: 0, correct: 0 };
     this.mistakes = new Map(); // "a×b" -> { a, b, answer, count }
   }
 
@@ -41,6 +42,9 @@ export class MultiplicationQuiz {
     const answer = a * b;
 
     this.questionEl.textContent = `${a} × ${b} = ?`;
+    this.questionEl.classList.remove('q-pop');
+    void this.questionEl.offsetWidth;
+    this.questionEl.classList.add('q-pop');
 
     const choices = new Set([answer]);
     while (choices.size < 4) {
@@ -66,6 +70,8 @@ export class MultiplicationQuiz {
     this.locked = true;
 
     const isCorrect = selected === answer;
+    this.stats.total += 1;
+    if (isCorrect) this.stats.correct += 1;
     if (isCorrect) {
       btn.classList.add('correct');
       sound.playCorrect();

@@ -11,6 +11,7 @@ import {
   createCloudTexture,
 } from './textures.js';
 import { cloneModel, tintModel } from './models.js';
+import { createAmbient } from './ambient.js';
 
 // 10x10 grid: 0 = grass (buildable), 1 = path, 2 = castle, 3 = tree obstacle, 4 = rock obstacle
 export const GRID_SIZE = 10;
@@ -89,6 +90,13 @@ MAPS.canyon.layout = [
 MAPS.canyon.waypoints = [
   [1, 0], [1, 8], [8, 8], [8, 1], [3, 1], [3, 6], [5, 6], [5, 3]
 ];
+
+// Per-map sunlight mood (applied in loadMap)
+const LIGHTS = {
+  grass:   { dir: 0xfff1d6, dirI: 1.4,  sky: 0xf0f9ff, ground: 0x86efac, hemiI: 1.0,  exposure: 1.08 },
+  canyon:  { dir: 0xffd9a0, dirI: 1.55, sky: 0xfff1d6, ground: 0xd9a066, hemiI: 0.95, exposure: 1.12 },
+  volcano: { dir: 0xff9d66, dirI: 1.25, sky: 0xffc9a0, ground: 0x7a2e1f, hemiI: 0.85, exposure: 1.0  },
+};
 
 export const PATH_WAYPOINTS = [...MAPS.grass.waypoints];
 
@@ -218,6 +226,7 @@ export function createScene(container) {
   // Build Map Tiles inside a dedicated group so maps can be switched cleanly
   const mapGroup = new THREE.Group();
   scene.add(mapGroup);
+  const ambient = createAmbient(scene);
   const buildableTiles = [];
   // Seamless tile geometry (no ugly grid gaps)
   const tileGeo = new THREE.BoxGeometry(TILE_SIZE * 1.002, 0.4, TILE_SIZE * 1.002);
@@ -227,6 +236,15 @@ export function createScene(container) {
     const cfg = MAPS[mapId] || MAPS.grass;
     PATH_WAYPOINTS.length = 0;
     PATH_WAYPOINTS.push(...cfg.waypoints);
+
+    const light = LIGHTS[mapId] || LIGHTS.grass;
+    dirLight.color.setHex(light.dir);
+    dirLight.intensity = light.dirI;
+    hemiLight.color.setHex(light.sky);
+    hemiLight.groundColor.setHex(light.ground);
+    hemiLight.intensity = light.hemiI;
+    renderer.toneMappingExposure = light.exposure;
+    ambient.reset();
 
     scene.background = createSkyTexture(cfg.colors.skyTop, cfg.colors.skyBottom);
     scene.fog = new THREE.Fog(cfg.colors.fog, 38, 82);
@@ -260,6 +278,7 @@ export function createScene(container) {
             const flower = createWildflowerMesh();
             flower.position.set(pos.x + ((r % 2 === 0 ? 1 : -1) * 0.55), 0.2, pos.z + ((c % 2 === 0 ? -1 : 1) * 0.55));
             mapGroup.add(flower);
+            ambient.addSway(flower, 0.14);
           } else if (type === 3) {
             const grove = new THREE.Group();
             const spots = [
@@ -290,6 +309,7 @@ export function createScene(container) {
             const tree = hasGlb ? grove : createTreeMesh(woodTex, { pine: leafTexPine, oak: leafTexOak, cypress: leafTexCypress });
             tree.position.set(pos.x, 0.2, pos.z);
             mapGroup.add(tree);
+            ambient.addSway(tree, 0.02);
             tile.userData.obstacle = tree;
             tile.userData.obstacleType = 'tree';
           } else if (type === 4) {
@@ -331,6 +351,8 @@ export function createScene(container) {
         }
       }
     }
+
+    ambient.setMap(mapId, { layout: cfg.layout, gridToWorld, tileSize: TILE_SIZE, pathMaterial: pathMat });
   }
 
   loadMap('grass');
@@ -376,7 +398,7 @@ export function createScene(container) {
     fitCameraToBoard();
   });
 
-  return { scene, camera, renderer, controls, buildableTiles, hoverRing, rangeIndicator, loadMap, mapGroup, clouds };
+  return { scene, camera, renderer, controls, buildableTiles, hoverRing, rangeIndicator, loadMap, mapGroup, clouds, ambient, dirLight, hemiLight };
 }
 
 function createSkyTexture(topColor, bottomColor) {

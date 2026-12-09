@@ -2,11 +2,31 @@ import * as THREE from 'three';
 import { PATH_WAYPOINTS, gridToWorld } from './scene.js';
 import { sound } from './sound.js';
 import { createStoneTextures, createWoodTexture, createRoofTileTextures } from './textures.js';
+import { fx } from './fx.js';
 import { cloneModel, tintModel, tintSkeletonOutfit, createModelMixer, equipSkeletonWeapons, disposeObject } from './models.js';
 
 const towerStoneTex = createStoneTextures('#8b939c');
 const towerWoodTex = createWoodTexture('#6b4423');
 const towerRoofTex = createRoofTileTextures('#b45309', '#d97706');
+
+const HALO_GEO = new THREE.TorusGeometry(0.68, 0.06, 8, 32);
+HALO_GEO.rotateX(Math.PI / 2);
+HALO_GEO.userData.shared = true;
+const HALO_MAT = {
+  2: new THREE.MeshStandardMaterial({ color: 0x93c5fd, emissive: 0x2563eb, emissiveIntensity: 0.7, metalness: 0.6, roughness: 0.2 }),
+  3: new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xca8a04, emissiveIntensity: 0.8, metalness: 0.6, roughness: 0.2 }),
+};
+const STAR_GEO = new THREE.OctahedronGeometry(0.11);
+STAR_GEO.userData.shared = true;
+const STAR_MAT = new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xfacc15, emissiveIntensity: 1.0, metalness: 0.4, roughness: 0.2 });
+const FEVER_GEO = new THREE.RingGeometry(0.78, 1.0, 40);
+FEVER_GEO.rotateX(-Math.PI / 2);
+for (const m of [...Object.values(HALO_MAT), STAR_MAT]) m.userData.shared = true;
+FEVER_GEO.userData.shared = true;
+const _sparkPos = new THREE.Vector3();
+const _boltFrom = new THREE.Vector3();
+const ICE_TINT = new THREE.Color(0x7dd3fc);
+const WHITE = new THREE.Color(0xffffff);
 
 export const effects = [];
 
@@ -57,7 +77,7 @@ export const TOWER_CONFIG = {
 };
 
 export class Tower {
-  constructor(type, position, scene, tile) {
+  constructor(type, position, scene, tile, { animateBuild = true } = {}) {
     this.type = type;
     this.baseConfig = TOWER_CONFIG[type];
     this.config = { ...this.baseConfig };
@@ -72,6 +92,86 @@ export class Tower {
     this.mesh.position.copy(this.position);
     this.mesh.position.y = 0.2;
     scene.add(this.mesh);
+
+    // Visual state: drop-in build animation, recoil, upgrade halos, fever glow
+    this.baseScale = 1;
+    this.recoil = 0;
+    this.t = 0;
+    this.halos = [];
+    this.stars = null;
+    this.fever = false;
+    this.feverRing = null;
+    this.sparkT = 0;
+    this.landed = !animateBuild;
+    this.spawnT = animateBuild ? 0 : 0.6;
+    if (animateBuild) {
+      this.mesh.position.y = 0.2 + 5;
+      this.cooldownTimer = 0.6;
+    }
+  }
+
+  applyScale(squash = 0) {
+    const s = this.baseScale;
+    const ry = 1 - 0.07 * this.recoil;
+    const rxz = 1 + 0.05 * this.recoil;
+    const wide = (1 + squash * 0.6) * rxz;
+    this.mesh.scale.set(s * wide, s * (1 - squash) * ry, s * wide);
+  }
+
+  setFever(on) {
+    if (on === this.fever) return;
+    this.fever = on;
+    if (on && !this.feverRing) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: this.baseConfig.color, transparent: true, opacity: 0.6,
+        blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+      });
+      this.feverRing = new THREE.Mesh(FEVER_GEO, mat);
+      this.feverRing.position.y = 0.04;
+      this.mesh.add(this.feverRing);
+    }
+    if (this.feverRing) this.feverRing.visible = on;
+  }
+
+  updateExtras(dt) {
+    this.t += dt;
+    let squash = 0;
+    if (this.spawnT < 0.6) {
+      this.spawnT += dt;
+      if (this.spawnT < 0.3) {
+        const k = this.spawnT / 0.3;
+        this.mesh.position.y = 0.2 + 5 * (1 - k * k);
+      } else {
+        this.mesh.position.y = 0.2;
+        if (!this.landed) {
+          this.landed = true;
+          fx.dust(this.position, 10);
+          fx.shake(0.07, 0.2);
+        }
+        const kk = Math.min(1, (this.spawnT - 0.3) / 0.3);
+        squash = Math.sin(kk * Math.PI) * 0.2 * (1 - kk * 0.4);
+      }
+    }
+    if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt * 6);
+    this.applyScale(squash);
+
+    for (let i = 0; i < this.halos.length; i++) {
+      this.halos[i].scale.setScalar(1 + 0.04 * Math.sin(this.t * 3 + i * 1.7));
+    }
+    if (this.stars) this.stars.rotation.y += dt * 2.2;
+
+    if (this.fever && this.feverRing) {
+      const w = Math.sin(this.t * 9);
+      this.feverRing.scale.setScalar(1 + 0.14 * w);
+      this.feverRing.material.opacity = 0.5 + 0.25 * w;
+      this.sparkT -= dt;
+      if (this.sparkT <= 0 && this.landed) {
+        this.sparkT = 0.2;
+        _sparkPos.copy(this.position);
+        _sparkPos.y += 1.2;
+        fx.burst(_sparkPos, { count: 2, color: this.baseConfig.color, speed: 1.3, size: 0.08, life: 0.55, gravity: -1.2, up: 1 });
+      }
+    }
   }
 
   getUpgradeCost() {
@@ -92,21 +192,27 @@ export class Tower {
     this.config.range = +(this.config.range + 0.8).toFixed(1);
     this.config.cooldown = +(this.config.cooldown * 0.88).toFixed(2);
 
-    // Visual upgrade: scale slightly larger & add golden halo ring
-    const s = 1 + (this.level - 1) * 0.14;
-    this.mesh.scale.set(s, s, s);
-    const ringGeo = new THREE.TorusGeometry(0.68, 0.06, 8, 24);
-    ringGeo.rotateX(Math.PI / 2);
-    const ringMat = new THREE.MeshStandardMaterial({
-      color: this.level === 3 ? 0xfef08a : 0xfacc15,
-      emissive: 0xca8a04,
-      emissiveIntensity: 0.4,
-      metalness: 0.6,
-      roughness: 0.2,
-    });
-    const ring = new THREE.Mesh(ringGeo, ringMat);
+    // Visual upgrade: grow a bit, Lv2 gets a blue halo, Lv3 adds a gold halo + orbiting stars
+    this.baseScale = 1 + (this.level - 1) * 0.14;
+    const ring = new THREE.Mesh(HALO_GEO, HALO_MAT[this.level]);
     ring.position.y = this.level === 2 ? 0.25 : 0.65;
     this.mesh.add(ring);
+    this.halos.push(ring);
+    if (this.level === 3) {
+      this.stars = new THREE.Group();
+      this.stars.position.y = 1.55;
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2;
+        const star = new THREE.Mesh(STAR_GEO, STAR_MAT);
+        star.position.set(Math.cos(a) * 0.78, Math.sin(i * 2.1) * 0.12, Math.sin(a) * 0.78);
+        this.stars.add(star);
+      }
+      this.mesh.add(this.stars);
+    }
+    _sparkPos.copy(this.position);
+    _sparkPos.y += 0.8;
+    fx.burst(_sparkPos, { count: 18, color: this.level === 3 ? 0xfde047 : 0x93c5fd, speed: 3.6, size: 0.13, life: 0.7, gravity: 3 });
+    fx.shake(0.04, 0.15);
 
     effects.push(new HitEffect(this.position, 0xfacc15, 1.8, this.scene, 0.6));
     sound.playBuild();
@@ -542,6 +648,7 @@ export class Tower {
 
   update(dt, enemies, projectiles, scene) {
     this.animateVisuals(dt);
+    this.updateExtras(dt);
 
     this.cooldownTimer -= dt;
     if (this.cooldownTimer > 0) return;
@@ -566,7 +673,9 @@ export class Tower {
       }
       this.cooldownTimer = this.config.cooldown;
       sound.playShoot(this.type);
+      this.recoil = 1;
       const startPos = this.position.clone().add(new THREE.Vector3(0, 1.4, 0));
+      fx.burst(startPos, { count: 3, color: this.config.projColor, speed: 2, size: 0.1, life: 0.25, gravity: 0 });
       projectiles.push(new Projectile(startPos, target, this.type, this.config, scene));
     }
   }
@@ -580,6 +689,7 @@ export class Projectile {
     this.speed = 14;
     this.dead = false;
     this.scene = scene;
+    this.trailT = 0;
 
     const geo = new THREE.SphereGeometry(0.18, 8, 8);
     const mat = new THREE.MeshBasicMaterial({ color: config.projColor });
@@ -605,6 +715,11 @@ export class Projectile {
     } else {
       dir.normalize();
       this.mesh.position.addScaledVector(dir, this.speed * dt);
+      this.trailT -= dt;
+      if (this.trailT <= 0) {
+        this.trailT = 0.03;
+        fx.trail(this.mesh.position, this.config.projColor);
+      }
     }
   }
 
@@ -612,6 +727,21 @@ export class Projectile {
     const hitPos = this.target.mesh.position;
     const fxRadius = this.config.splash ? this.config.splash : 1.4;
     effects.push(new HitEffect(hitPos, this.config.projColor, fxRadius, this.scene));
+    _sparkPos.copy(hitPos);
+    _sparkPos.y += 0.5;
+    fx.burst(_sparkPos, {
+      count: this.config.splash ? 16 : 8,
+      color: this.config.projColor,
+      speed: this.config.splash ? 4.2 : 2.6,
+      size: this.config.splash ? 0.16 : 0.11,
+      life: 0.45,
+      gravity: 7,
+    });
+    if (this.type === 'cannon') fx.dust(hitPos, 7);
+    if (this.type === 'lightning') {
+      _boltFrom.set(hitPos.x, 7, hitPos.z);
+      fx.bolt(_boltFrom, _sparkPos, 0xfde047, 0.22);
+    }
 
     if (this.config.splash) {
       for (const e of enemies) {
@@ -706,6 +836,7 @@ export class Enemy {
 
       const start = gridToWorld(PATH_WAYPOINTS[0][0], PATH_WAYPOINTS[0][1]);
       this.mesh.position.set(start.x, 0.15, start.z);
+      this.initTint();
       scene.add(this.mesh);
       return;
     }
@@ -801,7 +932,65 @@ export class Enemy {
 
     const start = gridToWorld(PATH_WAYPOINTS[0][0], PATH_WAYPOINTS[0][1]);
     this.mesh.position.set(start.x, 0.15, start.z);
+    this.initTint();
     scene.add(this.mesh);
+  }
+
+  // Give each enemy its own materials so hit-flash / freeze tint never leaks to other enemies.
+  initTint() {
+    this.tints = [];
+    this.flashT = 0;
+    this.pendingDmg = 0;
+    this.dmgTimer = 0;
+    this.tintActive = false;
+    const cloned = new Map();
+    const seen = new Set();
+    this.mesh.traverse((obj) => {
+      if (!obj.isMesh || Array.isArray(obj.material) || !obj.material || !obj.material.emissive) return;
+      let m = obj.material;
+      if (m.userData.shared === true) {
+        if (!cloned.has(m)) {
+          const c = m.clone();
+          c.userData.shared = false;
+          cloned.set(m, c);
+        }
+        m = cloned.get(m);
+        obj.material = m;
+      }
+      if (seen.has(m)) return;
+      seen.add(m);
+      this.tints.push({ m, c: m.color.clone(), e: m.emissive.clone(), i: m.emissiveIntensity });
+    });
+  }
+
+  updateTint(dt) {
+    if (this.flashT > 0) this.flashT = Math.max(0, this.flashT - dt);
+    const frozen = this.slowTimer > 0 && this.slowFactor < 1;
+    if (!frozen && this.flashT <= 0 && !this.tintActive) return;
+    const flash = this.flashT / 0.12;
+    for (const t of this.tints) {
+      const m = t.m;
+      m.color.copy(t.c);
+      m.emissive.copy(t.e);
+      m.emissiveIntensity = t.i;
+      if (frozen) {
+        m.color.lerp(ICE_TINT, 0.55);
+        m.emissive.lerp(ICE_TINT, 0.5);
+        m.emissiveIntensity = Math.max(t.i, 0.3);
+      }
+      if (flash > 0) {
+        m.emissive.lerp(WHITE, flash);
+        m.emissiveIntensity = t.i + (0.9 - t.i) * flash;
+      }
+    }
+    this.tintActive = frozen || this.flashT > 0;
+  }
+
+  flushDmgText() {
+    if (this.pendingDmg <= 0) return;
+    fx.floatText(this.mesh.position, `-${Math.round(this.pendingDmg)}`, 'dmg');
+    this.pendingDmg = 0;
+    this.dmgTimer = 0.25;
   }
 
   applySlow(factor, duration) {
@@ -812,13 +1001,30 @@ export class Enemy {
   takeDamage(amount) {
     if (this.dead) return;
     this.hp -= amount;
+    this.flashT = 0.12;
+    this.tintActive = true;
+    this.pendingDmg += amount;
     const ratio = Math.max(0, this.hp / this.maxHp);
     this.hpFill.scale.x = Math.max(0.001, ratio);
     this.hpFill.position.x = -(1 - ratio) * this.barHalfWidth;
     if (this.hp <= 0) {
       this.dead = true;
       sound.playEnemyDefeat();
+      this.flushDmgText();
+      this.deathFx();
       this.dispose();
+    }
+  }
+
+  deathFx() {
+    _sparkPos.copy(this.mesh.position);
+    _sparkPos.y += 0.6;
+    fx.burst(_sparkPos, { count: this.kind === 'boss' ? 22 : 12, color: 0xe2e8f0, speed: 3.4, size: 0.14, life: 0.7, gravity: 9, glow: false });
+    fx.coins(this.mesh.position, this.kind === 'boss' ? 12 : this.kind === 'tank' ? 7 : 4);
+    fx.floatText(this.mesh.position, `+${this.reward}`, 'gold');
+    if (this.kind === 'boss') {
+      fx.shake(0.3, 0.45);
+      fx.flash('#fde68a', 300, 0.35);
     }
   }
 
@@ -836,6 +1042,13 @@ export class Enemy {
 
   update(dt) {
     if (this.dead) return;
+    this.updateTint(dt);
+    if (this.pendingDmg > 0) {
+      this.dmgTimer -= dt;
+      if (this.dmgTimer <= 0) this.flushDmgText();
+    } else if (this.dmgTimer > 0) {
+      this.dmgTimer -= dt;
+    }
     if (this.mixer) this.mixer.update(dt * this.slowFactor);
     if (this.slowTimer > 0) {
       this.slowTimer -= dt;
