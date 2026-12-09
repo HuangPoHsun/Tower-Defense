@@ -24,7 +24,7 @@ body {
   top: 0;
   left: 0;
   right: 0;
-  height: 38px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -39,8 +39,8 @@ body {
 .hud-stat {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 14px;
+  gap: 5px;
+  font-size: 17px;
   font-weight: 800;
   color: #1e293b;
 }
@@ -49,6 +49,17 @@ body {
 .hud-stat.gold  { color: #d97706; }
 .hud-stat.wave  { color: #0284c7; }
 .hud-stat.score { color: #059669; }
+/* Low lives: red pill that pulses so kids notice before it is too late */
+.hud-stat.lives.danger {
+  background: #fee2e2;
+  border-radius: 999px;
+  padding: 2px 10px;
+  animation: lives-danger 0.9s ease-in-out infinite;
+}
+@keyframes lives-danger {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(225, 29, 72, 0.5); }
+  50% { transform: scale(1.08); box-shadow: 0 0 0 6px rgba(225, 29, 72, 0); }
+}
 
 .hud-divider {
   display: none;
@@ -58,9 +69,9 @@ body {
   background: #f1f5f9;
   border: none;
   border-radius: 50%;
-  width: 28px;
-  height: 28px;
-  font-size: 15px;
+  width: 32px;
+  height: 32px;
+  font-size: 17px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -178,7 +189,7 @@ body {
 
 .toast {
   position: fixed;
-  top: 48px;
+  top: 54px;
   left: 50%;
   transform: translateX(-50%);
   background: rgba(15, 23, 42, 0.88);
@@ -501,14 +512,14 @@ body {
 
 .combo-badge {
   position: fixed;
-  top: 22%;
+  top: 116px;
   left: 50%;
   transform: translate(-50%, -50%) scale(0);
   z-index: 12;
   pointer-events: none;
-  padding: 8px 22px;
+  padding: 6px 18px;
   border-radius: 999px;
-  font-size: 26px;
+  font-size: 20px;
   font-weight: 900;
   color: #7c2d12;
   background: linear-gradient(180deg, #fef08a, #facc15);
@@ -593,11 +604,11 @@ body {
 /* Mobile Responsive (< 600px only) */
 @media (max-width: 600px) {
   #hud-top {
-    height: 34px;
+    height: 38px;
     padding: 0 8px;
   }
-  .hud-stat { font-size: 12px; }
-  .hud-btn { width: 24px; height: 24px; font-size: 13px; }
+  .hud-stat { font-size: 14px; }
+  .hud-btn { width: 28px; height: 28px; font-size: 15px; }
 
   #hud-bottom {
     flex-direction: column;
@@ -613,7 +624,7 @@ body {
   .tower-btn { padding: 3px 1px; }
   .t-icon { font-size: 14px; }
   .tower-thumb { width: 30px; height: 30px; margin: -3px 0 -2px; }
-  .combo-badge { font-size: 20px; padding: 6px 16px; }
+  .combo-badge { font-size: 16px; padding: 5px 14px; top: 100px; }
   .end-stars .star { font-size: 44px; }
   .t-name { font-size: 10px; }
   .t-cost { font-size: 9px; }

@@ -76,6 +76,20 @@ export const TOWER_CONFIG = {
   cannon:    { icon: '💣', name: '砲彈塔', cost: 120, range: 5.0, cooldown: 1.8,  damage: 70, splash: 2.8, color: 0x334155, projColor: 0xff6b35 },
 };
 
+const MARKER_GEO = new THREE.CylinderGeometry(0.92, 0.98, 0.1, 28);
+MARKER_GEO.userData.shared = true;
+const MARKER_MATS = {};
+function getTypeMarker(type, color) {
+  if (!MARKER_MATS[type]) {
+    MARKER_MATS[type] = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.35, roughness: 0.5, metalness: 0.15 });
+    MARKER_MATS[type].userData.shared = true;
+  }
+  const disc = new THREE.Mesh(MARKER_GEO, MARKER_MATS[type]);
+  disc.position.y = 0.05;
+  disc.receiveShadow = true;
+  return disc;
+}
+
 export class Tower {
   constructor(type, position, scene, tile, { animateBuild = true } = {}) {
     this.type = type;
@@ -89,6 +103,8 @@ export class Tower {
     this.position = position.clone();
     this.cooldownTimer = 0;
     this.mesh = this.createMesh();
+    // Colored base plate + stripe so each tower type reads at a glance (the stone bodies look alike).
+    this.mesh.add(getTypeMarker(type, this.baseConfig.color));
     this.mesh.position.copy(this.position);
     this.mesh.position.y = 0.2;
     scene.add(this.mesh);

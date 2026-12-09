@@ -260,6 +260,7 @@ function updateSkillButton() {
 
 function updateHUD() {
   livesEl.textContent = state.lives;
+  livesEl.parentElement.classList.toggle('danger', state.lives > 0 && state.lives <= 3);
   setNum(goldEl, state.gold);
   waveEl.textContent = Math.max(1, state.wave);
   setNum(correctEl, state.correctCount);

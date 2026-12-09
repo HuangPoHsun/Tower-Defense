@@ -12,6 +12,10 @@ export class MultiplicationQuiz {
     this.locked = false;
     this.stats = { total: 0, correct: 0 };
     this.mistakes = new Map(); // "a×b" -> { a, b, answer, count }
+    // Questions answered wrong come back later until answered right twice in a row.
+    this.retries = new Map(); // "a×b" -> { a, b, need, wait }
+    this.lastKey = null;
+    this.skill = new Map(); // "a×b" -> { seen, wrong, streak } for this session
   }
 
   getMistakes() {
@@ -20,41 +24,128 @@ export class MultiplicationQuiz {
 
   setRange(range) {
     this.range = range;
+    this.retries.clear();
+    this.lastKey = null;
   }
 
-  pickMultiplierA() {
-    if (this.range === 'all') return Math.floor(Math.random() * 8) + 2; // 2..9
-    if (this.range === '2-5') return Math.floor(Math.random() * 4) + 2; // 2..5
-    if (this.range === '6-9') return Math.floor(Math.random() * 4) + 6; // 6..9
-    return parseInt(this.range, 10) || 2;
+  // Returns a previously missed question that is due again (or null). Each wrong answer
+  // waits 2 other questions first, then is picked ~60% of the time so it feels natural.
+  pickRetry() {
+    for (const r of this.retries.values()) if (r.wait > 0) r.wait -= 1;
+    const due = Array.from(this.retries.entries()).filter(([key, r]) => r.wait <= 0 && key !== this.lastKey);
+    if (due.length === 0 || Math.random() > 0.6) return null;
+    return due[Math.floor(Math.random() * due.length)][1];
+  }
+
+  aValues() {
+    const span = (lo, hi) => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+    if (this.range === 'all') return span(2, 9);
+    if (this.range === '2-5') return span(2, 5);
+    if (this.range === '6-9') return span(6, 9);
+    return [parseInt(this.range, 10) || 2];
+  }
+
+  // Weighted pick over every a×b in range: never-seen and often-missed questions come up more,
+  // questions answered right 3+ times in a row come up less. Never the same question twice in a row.
+  pickQuestion() {
+    const pool = [];
+    for (const a of this.aValues()) {
+      for (let b = 1; b <= 9; b++) {
+        const key = `${a}×${b}`;
+        if (key === this.lastKey) continue;
+        const s = this.skill.get(key);
+        let w = 1.5; // unseen
+        if (s) {
+          w = 0.5 + 2.5 * (s.wrong / s.seen);
+          if (s.streak >= 3) w *= 0.35;
+        }
+        pool.push({ a, b, w });
+      }
+    }
+    let r = Math.random() * pool.reduce((sum, p) => sum + p.w, 0);
+    for (const p of pool) {
+      r -= p.w;
+      if (r <= 0) return p;
+    }
+    return pool[pool.length - 1];
+  }
+
+  // Wrong choices that kids actually confuse: neighbouring table facts (7×8 vs 7×7 / 7×9 / 6×8),
+  // digits swapped (56 vs 65), plus close numbers.
+  makeChoices(a, b, answer) {
+    const valid = (n) => Number.isInteger(n) && n > 0 && n <= 99 && n !== answer;
+    const uniq = (arr) => Array.from(new Set(arr.filter(valid)));
+    const neighbours = uniq([a * (b + 1), a * (b - 1), (a + 1) * b, (a - 1) * b]);
+    const rest = uniq([
+      answer >= 10 ? Number(String(answer).split('').reverse().join('')) : 0,
+      answer + 1, answer - 1, answer + 2, answer - 2, answer + 10, answer - 10, a + b,
+    ]).filter((n) => !neighbours.includes(n));
+    const shuffle = (arr) => arr.sort(() => Math.random() - 0.5);
+    const picks = [...shuffle(neighbours).slice(0, 2), ...shuffle(rest)];
+    const choices = new Set([answer]);
+    for (const n of picks) {
+      if (choices.size >= 4) break;
+      choices.add(n);
+    }
+    while (choices.size < 4) {
+      const fake = Math.floor(Math.random() * 81) + 1;
+      if (valid(fake)) choices.add(fake);
+    }
+    return shuffle(Array.from(choices));
+  }
+
+  pickForm() {
+    const r = Math.random();
+    if (r < 0.6) return 'z'; // a × b = ?
+    return r < 0.8 ? 'b' : 'a'; // a × ? = z  /  ? × b = z
+  }
+
+  // Choices for a missing factor (1..9): neighbours, plus the other factor (a classic mix-up).
+  makeFactorChoices(known, answer) {
+    const valid = (n) => Number.isInteger(n) && n >= 1 && n <= 10 && n !== answer;
+    const shuffle = (arr) => arr.sort(() => Math.random() - 0.5);
+    const pool = shuffle(Array.from(new Set([answer + 1, answer - 1, answer + 2, answer - 2, known].filter(valid))));
+    const choices = new Set([answer]);
+    for (const n of pool) {
+      if (choices.size >= 4) break;
+      choices.add(n);
+    }
+    while (choices.size < 4) {
+      const n = Math.floor(Math.random() * 9) + 1;
+      if (valid(n)) choices.add(n);
+    }
+    return shuffle(Array.from(choices));
   }
 
   open(options = {}) {
     this.locked = false;
     this.currentCallback = options.onResult || this.defaultOnResult;
     this.currentSuccessMsg = options.successMsg || null;
-    this.badgeEl.textContent = options.badge || '⚡ 乘法大招挑戰';
     this.feedbackEl.classList.add('hidden');
     this.optionsEl.innerHTML = '';
 
-    const a = this.pickMultiplierA();
-    const b = Math.floor(Math.random() * 9) + 1; // 1..9
-    const answer = a * b;
+    const retry = this.pickRetry();
+    const baseBadge = options.badge || '⚡ 乘法大招挑戰';
+    this.badgeEl.textContent = retry ? `${baseBadge}　📌 再試一次！` : baseBadge;
+    const q = retry || this.pickQuestion();
+    const { a, b } = q;
+    const product = a * b;
+    // Mix up the question: usually "a × b = ?", sometimes ask for a missing factor.
+    const form = retry ? retry.form : this.pickForm();
+    this.currentForm = form;
+    const answer = form === 'z' ? product : form === 'b' ? b : a;
+    this.lastKey = `${a}×${b}`;
 
-    this.questionEl.textContent = `${a} × ${b} = ?`;
+    this.questionEl.textContent = form === 'z' ? `${a} × ${b} = ?`
+      : form === 'b' ? `${a} × ? = ${product}`
+        : `? × ${b} = ${product}`;
     this.questionEl.classList.remove('q-pop');
     void this.questionEl.offsetWidth;
     this.questionEl.classList.add('q-pop');
 
-    const choices = new Set([answer]);
-    while (choices.size < 4) {
-      const offset = (Math.floor(Math.random() * 5) - 2) * (Math.random() < 0.5 ? a : 1);
-      const fake = answer + (offset === 0 ? 2 : offset);
-      if (fake > 0 && fake <= 81) choices.add(fake);
-    }
-
-    const shuffled = Array.from(choices).sort(() => Math.random() - 0.5);
-    shuffled.forEach((val) => {
+    const choiceList = form === 'z' ? this.makeChoices(a, b, answer)
+      : this.makeFactorChoices(form === 'b' ? a : b, answer);
+    choiceList.forEach((val) => {
       const btn = document.createElement('button');
       btn.className = 'quiz-opt-btn';
       btn.textContent = val;
@@ -70,22 +161,39 @@ export class MultiplicationQuiz {
     this.locked = true;
 
     const isCorrect = selected === answer;
+    const product = a * b; // `answer` is the expected pick, which may be a factor
+    const key = `${a}×${b}`;
+    const retry = this.retries.get(key);
+    const sk = this.skill.get(key) || { seen: 0, wrong: 0, streak: 0 };
+    sk.seen += 1;
+    if (isCorrect) sk.streak += 1;
+    else { sk.wrong += 1; sk.streak = 0; }
+    this.skill.set(key, sk);
     this.stats.total += 1;
     if (isCorrect) this.stats.correct += 1;
     if (isCorrect) {
       btn.classList.add('correct');
       sound.playCorrect();
       this.feedbackEl.textContent = this.currentSuccessMsg
-        ? `${this.currentSuccessMsg} (${a} × ${b} = ${answer})`
-        : `⚡ 答對了！${a} × ${b} = ${answer}！全場雷擊 + 攻速加倍！`;
+        ? `${this.currentSuccessMsg} (${a} × ${b} = ${product})`
+        : `⚡ 答對了！${a} × ${b} = ${product}！全場雷擊 + 攻速加倍！`;
+      if (retry) {
+        retry.need -= 1;
+        if (retry.need <= 0) {
+          this.retries.delete(key);
+          this.feedbackEl.textContent += ' 🌟 這題學會了！';
+        } else {
+          retry.wait = 3;
+        }
+      }
       this.feedbackEl.style.color = '#16a34a';
     } else {
       btn.classList.add('wrong');
       sound.playWrong();
-      const key = `${a}×${b}`;
+      this.retries.set(key, { a, b, need: 2, wait: 2, form: this.currentForm });
       const prev = this.mistakes.get(key);
-      this.mistakes.set(key, { a, b, answer, count: prev ? prev.count + 1 : 1 });
-      this.feedbackEl.textContent = `💡 差一點點！${a} × ${b} = ${answer} 喔！`;
+      this.mistakes.set(key, { a, b, answer: product, count: prev ? prev.count + 1 : 1 });
+      this.feedbackEl.textContent = `💡 差一點點！${a} × ${b} = ${product} 喔！`;
       this.feedbackEl.style.color = '#dc2626';
       Array.from(this.optionsEl.children).forEach((child) => {
         if (parseInt(child.textContent, 10) === answer) {
