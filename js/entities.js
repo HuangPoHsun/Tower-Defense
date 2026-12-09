@@ -30,10 +30,14 @@ const ENEMY_DISC_GEO = new THREE.CircleGeometry(0.46, 32);
 ENEMY_DISC_GEO.rotateX(-Math.PI / 2);
 ENEMY_RING_GEO.userData.shared = true;
 ENEMY_DISC_GEO.userData.shared = true;
-const ENEMY_RING_COLORS = { normal: 0xe2e8f0, runner: 0x4ade80, tank: 0xfbbf24, boss: 0xf43f5e };
+const ENEMY_RING_COLORS = { normal: 0xe2e8f0, runner: 0x4ade80, tank: 0xfbbf24, boss: 0xf43f5e, healer: 0x34d399, rally: 0xa78bfa, molten: 0xfb923c };
 // Enemies read small from the board camera, so everything about them is scaled up together.
 const ENEMY_SCALE = 1.4;
-const ENEMY_RING_SCALE = { normal: 1.25, runner: 1.1, tank: 1.5, boss: 2.2 };
+const ENEMY_RING_SCALE = { normal: 1.25, runner: 1.1, tank: 1.5, boss: 2.2, healer: 1.25, rally: 1.2, molten: 1.5 };
+// Late-wave kinds reuse the existing skeleton models (retinted) so no new assets are loaded.
+const ENEMY_MODEL_KIND = { healer: 'boss', rally: 'runner', molten: 'tank' };
+const HEAL_RADIUS = 3.4;
+const RALLY_BOOST = 1.3;
 const ENEMY_RING_MATS = {};
 function getEnemyRingMats(kind) {
   if (!ENEMY_RING_MATS[kind]) {
@@ -955,7 +959,9 @@ export class Enemy {
     this.kind = kind;
     this.waypointIndex = 0;
 
-    const baseHp = 45 + wave * 22;
+    // Late waves ramp up faster than linearly (after wave 5 the extra term grows with the square).
+    const late = Math.max(0, wave - 5);
+    const baseHp = 45 + wave * 22 + late * late * 8;
     const baseSpd = 2.2 + Math.min(wave * 0.14, 1.4);
 
     if (kind === 'runner') {
@@ -968,6 +974,28 @@ export class Enemy {
       this.baseSpeed = baseSpd * 0.65;
       this.reward = 18 + Math.floor(wave * 2);
       this.lifeDamage = 1;
+    } else if (kind === 'healer') {
+      // heals nearby enemies: kill it first
+      this.maxHp = Math.round(baseHp * 1.1);
+      this.baseSpeed = baseSpd * 0.9;
+      this.reward = 16 + Math.floor(wave * 1.8);
+      this.lifeDamage = 1;
+      this.auraT = 0.6;
+    } else if (kind === 'rally') {
+      // speeds up nearby enemies
+      this.maxHp = Math.round(baseHp * 0.9);
+      this.baseSpeed = baseSpd * 1.0;
+      this.reward = 16 + Math.floor(wave * 1.8);
+      this.lifeDamage = 1;
+      this.auraT = 0.3;
+    } else if (kind === 'molten') {
+      // immune to freezing
+      this.maxHp = Math.round(baseHp * 1.7);
+      this.baseSpeed = baseSpd * 0.85;
+      this.reward = 20 + Math.floor(wave * 2);
+      this.lifeDamage = 1;
+      this.immuneSlow = true;
+      this.immuneT = 0;
     } else if (kind === 'boss') {
       this.maxHp = Math.round(baseHp * 4.8);
       this.baseSpeed = baseSpd * 0.55;
@@ -983,19 +1011,24 @@ export class Enemy {
     this.hp = this.maxHp;
     this.slowTimer = 0;
     this.slowFactor = 1;
+    this.rallyT = 0;
     this.dead = false;
     this.reachedEnd = false;
 
     this.mesh = new THREE.Group();
-    const glbEnemy = cloneModel(`enemy_${kind}`, (kind === 'boss' ? 0.85 : kind === 'tank' ? 0.72 : kind === 'runner' ? 0.58 : 0.65) * ENEMY_SCALE);
+    const modelKind = ENEMY_MODEL_KIND[kind] || kind;
+    const glbEnemy = cloneModel(`enemy_${modelKind}`, (modelKind === 'boss' ? (kind === 'boss' ? 0.85 : 0.68) : modelKind === 'tank' ? 0.72 : modelKind === 'runner' ? 0.58 : 0.65) * ENEMY_SCALE);
     if (glbEnemy) {
       if (kind === 'runner') tintSkeletonOutfit(glbEnemy, 0x4ade80, 0x15803d, 0.18);
       else if (kind === 'tank') tintSkeletonOutfit(glbEnemy, 0xfbbf24, 0x92400e, 0.15);
       else if (kind === 'boss') tintSkeletonOutfit(glbEnemy, 0xf43f5e, 0x881337, 0.35);
-      equipSkeletonWeapons(glbEnemy, kind);
+      else if (kind === 'healer') tintSkeletonOutfit(glbEnemy, 0x34d399, 0x065f46, 0.3);
+      else if (kind === 'rally') tintSkeletonOutfit(glbEnemy, 0xa78bfa, 0x4c1d95, 0.25);
+      else if (kind === 'molten') tintSkeletonOutfit(glbEnemy, 0xfb923c, 0x7c2d12, 0.3);
+      equipSkeletonWeapons(glbEnemy, modelKind);
       glbEnemy.position.y = 0.05;
       this.modelMesh = glbEnemy;
-      this.mixer = createModelMixer(`enemy_${kind}`, glbEnemy, kind === 'runner' ? ['Running_A', 'Walking_A', 'Idle'] : ['Walking_A', 'Running_A', 'Idle']);
+      this.mixer = createModelMixer(`enemy_${modelKind}`, glbEnemy, modelKind === 'runner' ? ['Running_A', 'Walking_A', 'Idle'] : ['Walking_A', 'Running_A', 'Idle']);
       this.mesh.add(glbEnemy);
       const barWidth = (kind === 'boss' ? 1.4 : 1.0) * 1.2;
       const barY = (kind === 'boss' ? 2.1 : 1.65) * ENEMY_SCALE * 0.95;
@@ -1198,6 +1231,13 @@ export class Enemy {
   }
 
   applySlow(factor, duration) {
+    if (this.immuneSlow) {
+      if (this.immuneT <= 0) {
+        this.immuneT = 1.2;
+        fx.floatText(this.mesh.position, '免疫冰凍', 'dmg');
+      }
+      return;
+    }
     this.slowFactor = factor;
     this.slowTimer = duration;
   }
@@ -1209,16 +1249,49 @@ export class Enemy {
     this.tintActive = true;
     this.pendingDmg += amount;
     if (amount >= this.maxHp * 0.3) this.bigHit = true;
-    const ratio = Math.max(0, this.hp / this.maxHp);
-    this.hpFill.material.color.setHex(ratio > 0.6 ? 0x22c55e : ratio > 0.3 ? 0xfacc15 : 0xef4444);
-    this.hpFill.scale.x = Math.max(0.001, ratio);
-    this.hpFill.position.x = -(1 - ratio) * this.barHalfWidth;
+    this.refreshBar();
     if (this.hp <= 0) {
       this.dead = true;
       sound.playEnemyDefeat();
       this.flushDmgText();
       this.deathFx();
       this.dispose();
+    }
+  }
+
+  refreshBar() {
+    const ratio = Math.max(0, this.hp / this.maxHp);
+    this.hpFill.material.color.setHex(ratio > 0.6 ? 0x22c55e : ratio > 0.3 ? 0xfacc15 : 0xef4444);
+    this.hpFill.scale.x = Math.max(0.001, ratio);
+    this.hpFill.position.x = -(1 - ratio) * this.barHalfWidth;
+  }
+
+  // Healer / rally-banner pulses. `enemies` is the live list from the game loop.
+  auraTick(dt, enemies) {
+    this.auraT -= dt;
+    if (this.auraT > 0) return;
+    const p = this.mesh.position;
+    if (this.kind === 'healer') {
+      this.auraT = 1.4;
+      effects.push(new HitEffect(p, 0x4ade80, HEAL_RADIUS * 0.7, this.scene, 0.5));
+      for (const e of enemies) {
+        if (e === this || e.dead || e.hp >= e.maxHp) continue;
+        if (e.mesh.position.distanceToSquared(p) > HEAL_RADIUS * HEAL_RADIUS) continue;
+        const amt = Math.min(e.maxHp - e.hp, Math.round(e.maxHp * 0.07));
+        e.hp += amt;
+        e.refreshBar();
+        fx.floatText(e.mesh.position, `+${amt}`, 'heal');
+      }
+    } else {
+      this.auraT = 0.3;
+      for (const e of enemies) {
+        if (e === this || e.dead) continue;
+        if (e.mesh.position.distanceToSquared(p) > HEAL_RADIUS * HEAL_RADIUS) continue;
+        e.rallyT = 0.7;
+        _sparkPos.copy(e.mesh.position);
+        _sparkPos.y += 0.9;
+        fx.burst(_sparkPos, { count: 1, color: 0xc4b5fd, speed: 0.6, size: 0.12, life: 0.4, gravity: -1.5, up: 1 });
+      }
     }
   }
 
@@ -1247,9 +1320,12 @@ export class Enemy {
     disposeObject(this.mesh);
   }
 
-  update(dt) {
+  update(dt, enemies) {
     if (this.dead) return;
     this.updateTint(dt);
+    if (this.immuneT > 0) this.immuneT -= dt;
+    if (this.rallyT > 0) this.rallyT -= dt;
+    if ((this.kind === 'healer' || this.kind === 'rally') && enemies) this.auraTick(dt, enemies);
     if (this.kind === 'boss' && this.marker) {
       this.markerT += dt;
       this.marker.scale.setScalar(this.markerBase * (1 + 0.08 * Math.sin(this.markerT * 5)));
@@ -1288,7 +1364,7 @@ export class Enemy {
     targetPos.y = 0.15;
     const dir = targetPos.clone().sub(this.mesh.position);
     const dist = dir.length();
-    const step = this.baseSpeed * this.slowFactor * dt;
+    const step = this.baseSpeed * this.slowFactor * (this.rallyT > 0 ? RALLY_BOOST : 1) * dt;
 
     if (dist <= step) {
       this.mesh.position.copy(targetPos);
