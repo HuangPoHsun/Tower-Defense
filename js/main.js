@@ -429,11 +429,19 @@ syncQualityButton();
 
 initAudioUI();
 
+const seenKinds = new Set();
+const NEW_KIND_TIPS = {
+  healer: `${I('alert')} 新敵人：治療骷髏（綠環），會替附近的怪回血，優先打倒它！`,
+  molten: `${I('alert')} 新敵人：熔岩骷髏（橘環），不怕冰凍，改用其他塔攻擊！`,
+  rally: `${I('alert')} 新敵人：鼓舞骷髏（紫環），附近的怪會跑得更快！`,
+};
+
 btnNextWave.addEventListener('click', () => {
   if (state.waveActive || state.gameOver) return;
   state.wave += 1;
   state.waveActive = true;
-  state.spawnQueue = 4 + state.wave * 2;
+  // Late waves bring extra enemies on top of the linear growth.
+  state.spawnQueue = 4 + state.wave * 2 + Math.floor(Math.max(0, state.wave - 5) * 1.5);
   state.spawnTimer = 0;
   sound.playWaveStart();
   if (state.wave === 5 || state.wave === 10) showToast(`${I('alert')} 本波最後會出現 Boss！`, 2200);
@@ -822,6 +830,12 @@ function animate(now) {
         let kind = 'normal';
         if ((state.wave === 5 || state.wave === 10) && state.spawnQueue === 1) {
           kind = 'boss';
+        } else if (state.wave >= 6 && state.spawnQueue % 7 === 2) {
+          kind = 'healer';
+        } else if (state.wave >= 7 && state.spawnQueue % 5 === 1) {
+          kind = 'molten';
+        } else if (state.wave >= 8 && state.spawnQueue % 6 === 5) {
+          kind = 'rally';
         } else if (state.wave >= 2 && state.spawnQueue % 3 === 0) {
           kind = 'runner';
         } else if (state.wave >= 3 && state.spawnQueue % 4 === 0) {
@@ -829,8 +843,13 @@ function animate(now) {
         }
         enemies.push(new Enemy(state.wave, scene, kind));
         if (kind === 'boss') startBossIntro();
+        else if (NEW_KIND_TIPS[kind] && !seenKinds.has(kind)) {
+          seenKinds.add(kind);
+          showToast(NEW_KIND_TIPS[kind], 3400);
+        }
         state.spawnQueue -= 1;
-        state.spawnTimer = 1.1;
+        // spawns also come faster in the last waves
+        state.spawnTimer = Math.max(0.7, 1.1 - Math.max(0, state.wave - 5) * 0.07);
       }
     }
 
@@ -859,7 +878,7 @@ function animate(now) {
     // Update enemies
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i];
-      e.update(dt);
+      e.update(dt, enemies);
       if (e.dead) {
         if (e.reachedEnd) {
           state.lives = Math.max(0, state.lives - (e.lifeDamage || 1));

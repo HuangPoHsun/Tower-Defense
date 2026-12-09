@@ -866,3 +866,5 @@ body {
 
 .upg-warn { display: inline-block; margin-top: 4px; color: #b45309; font-weight: 800; font-size: 0.9em; }
 .upg-warn .icon, .upg-warn svg { width: 1em; height: 1em; vertical-align: -0.12em; }
+
+.float-text.heal { font-size: 15px; color: #86efac; font-weight: 900; -webkit-text-stroke: 3px rgba(5, 46, 22, 0.85); paint-order: stroke fill; }
