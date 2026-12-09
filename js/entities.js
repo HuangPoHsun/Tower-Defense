@@ -31,7 +31,9 @@ ENEMY_DISC_GEO.rotateX(-Math.PI / 2);
 ENEMY_RING_GEO.userData.shared = true;
 ENEMY_DISC_GEO.userData.shared = true;
 const ENEMY_RING_COLORS = { normal: 0xe2e8f0, runner: 0x4ade80, tank: 0xfbbf24, boss: 0xf43f5e };
-const ENEMY_RING_SCALE = { normal: 1, runner: 0.9, tank: 1.2, boss: 1.75 };
+// Enemies read small from the board camera, so everything about them is scaled up together.
+const ENEMY_SCALE = 1.4;
+const ENEMY_RING_SCALE = { normal: 1.25, runner: 1.1, tank: 1.5, boss: 2.2 };
 const ENEMY_RING_MATS = {};
 function getEnemyRingMats(kind) {
   if (!ENEMY_RING_MATS[kind]) {
@@ -983,7 +985,7 @@ export class Enemy {
     this.reachedEnd = false;
 
     this.mesh = new THREE.Group();
-    const glbEnemy = cloneModel(`enemy_${kind}`, kind === 'boss' ? 0.85 : kind === 'tank' ? 0.72 : kind === 'runner' ? 0.58 : 0.65);
+    const glbEnemy = cloneModel(`enemy_${kind}`, (kind === 'boss' ? 0.85 : kind === 'tank' ? 0.72 : kind === 'runner' ? 0.58 : 0.65) * ENEMY_SCALE);
     if (glbEnemy) {
       if (kind === 'runner') tintSkeletonOutfit(glbEnemy, 0x4ade80, 0x15803d, 0.18);
       else if (kind === 'tank') tintSkeletonOutfit(glbEnemy, 0xfbbf24, 0x92400e, 0.15);
@@ -993,8 +995,8 @@ export class Enemy {
       this.modelMesh = glbEnemy;
       this.mixer = createModelMixer(`enemy_${kind}`, glbEnemy, kind === 'runner' ? ['Running_A', 'Walking_A', 'Idle'] : ['Walking_A', 'Running_A', 'Idle']);
       this.mesh.add(glbEnemy);
-      const barWidth = kind === 'boss' ? 1.4 : 1.0;
-      const barY = kind === 'boss' ? 2.1 : 1.65;
+      const barWidth = (kind === 'boss' ? 1.4 : 1.0) * 1.2;
+      const barY = (kind === 'boss' ? 2.1 : 1.65) * ENEMY_SCALE * 0.95;
       this.barHalfWidth = (barWidth - 0.04) / 2;
       const hpBg = new THREE.Mesh(
         new THREE.PlaneGeometry(barWidth, 0.14),
