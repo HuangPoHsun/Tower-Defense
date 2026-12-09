@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>99乘法王國：3D 塔防大冒險</title>
-  <link rel="stylesheet" href="style.css?v=7" />
+  <link rel="stylesheet" href="style.css?v=8" />
   <script type="importmap">
     {
       "imports": {
@@ -140,6 +140,11 @@
       <div class="end-stats">
         <div>答對題數：<span id="end-correct">0</span> 題</div>
         <div>抵達波數：<span id="end-wave">1</span> 波</div>
+      </div>
+      <div id="end-review" class="end-review hidden">
+        <h3>📝 本局錯題複習</h3>
+        <ul id="end-review-list" class="review-list"></ul>
+        <p id="end-review-empty" class="review-empty hidden">🎉 全部答對，沒有錯題！</p>
       </div>
       <button id="btn-restart" class="primary-btn">🔄 再玩一次</button>
     </div>

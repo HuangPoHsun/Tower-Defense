@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { PATH_WAYPOINTS, gridToWorld } from './scene.js';
 import { sound } from './sound.js';
 import { createStoneTextures, createWoodTexture, createRoofTileTextures } from './textures.js';
-import { cloneModel, tintModel, tintSkeletonOutfit, createModelMixer, equipSkeletonWeapons } from './models.js';
+import { cloneModel, tintModel, tintSkeletonOutfit, createModelMixer, equipSkeletonWeapons, disposeObject } from './models.js';
 
 const towerStoneTex = createStoneTextures('#8b939c');
 const towerWoodTex = createWoodTexture('#6b4423');
@@ -37,6 +37,7 @@ export class HitEffect {
     if (this.life <= 0) {
       this.dead = true;
       this.scene.remove(this.mesh);
+      disposeObject(this.mesh);
       return;
     }
     const progress = 1 - this.life / this.maxLife;
@@ -114,6 +115,7 @@ export class Tower {
 
   destroy() {
     this.scene.remove(this.mesh);
+    disposeObject(this.mesh);
     if (this.tile) {
       this.tile.userData.hasTower = false;
       this.tile.userData.tower = null;
@@ -626,8 +628,11 @@ export class Projectile {
   }
 
   destroy() {
+    if (this.disposed) return;
     this.dead = true;
+    this.disposed = true;
     this.scene.remove(this.mesh);
+    disposeObject(this.mesh);
   }
 }
 
@@ -813,8 +818,20 @@ export class Enemy {
     if (this.hp <= 0) {
       this.dead = true;
       sound.playEnemyDefeat();
-      this.scene.remove(this.mesh);
+      this.dispose();
     }
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.scene.remove(this.mesh);
+    if (this.mixer) {
+      this.mixer.stopAllAction();
+      this.mixer.uncacheRoot(this.modelMesh);
+      this.mixer = null;
+    }
+    disposeObject(this.mesh);
   }
 
   update(dt) {
@@ -829,7 +846,7 @@ export class Enemy {
     if (nextIdx >= PATH_WAYPOINTS.length) {
       this.reachedEnd = true;
       this.dead = true;
-      this.scene.remove(this.mesh);
+      this.dispose();
       return;
     }
 
