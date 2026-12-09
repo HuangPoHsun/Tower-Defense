@@ -8,7 +8,7 @@ const cache = {};
 const MODEL_FILES = {
   tower_arrow: 'assets/kaykit/buildings/blue/building_tower_base_blue.gltf',
   tower_magic: 'assets/kaykit/buildings/blue/building_tower_B_blue.gltf',
-  tower_ice: 'assets/kaykit/buildings/blue/building_tower_B_blue.gltf',
+  tower_ice: 'assets/kaykit/buildings/green/building_tower_B_green.gltf',
   tower_fire: 'assets/kaykit/buildings/red/building_tower_base_red.gltf',
   tower_lightning: 'assets/kaykit/buildings/yellow/building_tower_base_yellow.gltf',
   tower_cannon: 'assets/kaykit/buildings/red/building_tower_catapult_red.gltf',

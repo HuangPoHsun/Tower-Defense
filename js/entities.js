@@ -263,6 +263,7 @@ export class Tower {
 
       // Arrow Tower: mount a rotating 3D Wooden Crossbow / Ballista on the open battlement deck!
       if (this.type === 'arrow') {
+        tintModel(glb, 0xf5e6c4, 0x000000, 0); // warm timber-and-sand tone
         const turret = new THREE.Group();
         turret.position.y = 1.65;
 
@@ -334,6 +335,7 @@ export class Tower {
         ring2.rotation.x = -Math.PI / 4;
         wrapper.add(ring2);
       } else if (this.type === 'fire') {
+        tintModel(glb, 0xffa27a, 0x7f1d1d, 0.14); // warm scorched stone
         const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.75, roughness: 0.35 });
         const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.34, 0.32, 8), ironMat);
         bowl.position.y = 1.72;
@@ -369,6 +371,7 @@ export class Tower {
           this.fireParticles.push(p);
         }
       } else if (this.type === 'lightning') {
+        tintModel(glb, 0xfff1a0, 0x854d0e, 0.12); // sun-bleached golden stone
         const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.75, roughness: 0.35 });
         const copperMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.82, roughness: 0.22 });
 
@@ -404,6 +407,7 @@ export class Tower {
         this.crystal = bolt;
         this.crystalBaseY = 2.85;
       } else if (this.type === 'ice') {
+        tintModel(glb, 0xbdeeff, 0x0e7490, 0.14); // frosted pale-blue stone
         const iceMat = new THREE.MeshStandardMaterial({
           color: 0xa5f3fc,
           emissive: 0x06b6d4,
@@ -436,6 +440,8 @@ export class Tower {
         wrapper.add(frostGroup);
         this.crystal = frostGroup;
         this.crystalBaseY = 4.15;
+      } else if (this.type === 'cannon') {
+        tintModel(glb, 0x8b96a5, 0x000000, 0); // dark gunmetal, apart from the red fire tower
       }
 
       return wrapper;

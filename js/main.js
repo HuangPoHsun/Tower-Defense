@@ -9,7 +9,7 @@ import { createPost, detectDefaultQuality } from './post.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const container = document.getElementById('game-container');
-const { scene, camera, renderer, controls, buildableTiles, hoverRing, rangeIndicator, loadMap, mapGroup, clouds, ambient, dirLight } = createScene(container);
+const { scene, camera, renderer, controls, buildableTiles, hoverRing, rangeIndicator, loadMap, mapGroup, clouds, ambient, world, dirLight } = createScene(container);
 fx.init(scene, camera);
 const post = createPost(renderer, scene, camera, dirLight);
 post.setQuality(detectDefaultQuality());
@@ -713,6 +713,7 @@ function animate(now) {
         if (e.reachedEnd) {
           state.lives = Math.max(0, state.lives - (e.lifeDamage || 1));
           fx.flash('#ef4444', 280, 0.35);
+          world.castleHit();
           fx.shake(0.18, 0.3);
           if (state.lives <= 0) showEndModal(false);
         } else {
@@ -736,6 +737,7 @@ function animate(now) {
 
   fx.update(dt);
   ambient.update(dt);
+  world.update(dt);
   fx.applyShake(dt);
   post.render();
 }

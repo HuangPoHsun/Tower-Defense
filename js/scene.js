@@ -11,6 +11,7 @@ import {
   createCloudTexture,
 } from './textures.js';
 import { cloneModel, tintModel } from './models.js';
+import { createWorld } from './world.js';
 import { createAmbient } from './ambient.js';
 
 // 10x10 grid: 0 = grass (buildable), 1 = path, 2 = castle, 3 = tree obstacle, 4 = rock obstacle
@@ -227,6 +228,7 @@ export function createScene(container) {
   const mapGroup = new THREE.Group();
   scene.add(mapGroup);
   const ambient = createAmbient(scene);
+  const world = createWorld(scene);
   const buildableTiles = [];
   // Seamless tile geometry (no ugly grid gaps)
   const tileGeo = new THREE.BoxGeometry(TILE_SIZE * 1.002, 0.4, TILE_SIZE * 1.002);
@@ -245,6 +247,7 @@ export function createScene(container) {
     hemiLight.intensity = light.hemiI;
     renderer.toneMappingExposure = light.exposure;
     ambient.reset();
+    world.setMap(mapId); // must run before the castle is placed below (it resets the castle beacon)
 
     scene.background = createSkyTexture(cfg.colors.skyTop, cfg.colors.skyBottom);
     scene.fog = new THREE.Fog(cfg.colors.fog, 38, 82);
@@ -344,10 +347,16 @@ export function createScene(container) {
           roadDetail.position.set(pos.x, 0.12, pos.z);
           mapGroup.add(roadDetail);
         } else if (type === 2) {
-          const glbCastle = cloneModel('castle', 0.95);
+          const CASTLE_SCALE = 1.3; // bigger than a tile on purpose: it is the thing you defend
+          const glbCastle = cloneModel('castle', CASTLE_SCALE);
           const castle = glbCastle || createCastleMesh(stoneTex, woodTex, roofTex);
           castle.position.set(pos.x, 0.2, pos.z);
+          if (glbCastle) {
+            castle.userData.isGlbCastle = true;
+            castle.userData.baseScale = CASTLE_SCALE;
+          }
           mapGroup.add(castle);
+          world.setCastle(castle, pos, mapGroup);
         }
       }
     }
@@ -398,7 +407,7 @@ export function createScene(container) {
     fitCameraToBoard();
   });
 
-  return { scene, camera, renderer, controls, buildableTiles, hoverRing, rangeIndicator, loadMap, mapGroup, clouds, ambient, dirLight, hemiLight };
+  return { scene, camera, renderer, controls, buildableTiles, hoverRing, rangeIndicator, loadMap, mapGroup, clouds, ambient, world, dirLight, hemiLight };
 }
 
 function createSkyTexture(topColor, bottomColor) {
