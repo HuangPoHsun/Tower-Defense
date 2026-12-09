@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sound } from './sound.js';
 
 // Lightweight, allocation-free visual effects shared by the whole game:
 //  - pooled instanced particles (2 draw calls total)
@@ -315,6 +316,7 @@ class FX {
         el.remove();
         this.flyActive--;
         if (i === n - 1) {
+          sound.playCoin();
           target.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 220 });
         }
       };

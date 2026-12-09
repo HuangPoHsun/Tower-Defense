@@ -1,66 +1,342 @@
-// Synthesized cheerful sound effects using Web Audio API
+// Audio: synthesized sound effects (Web Audio) + optional looping background music file.
+// Music is optional: drop assets/audio/bgm_main.mp3 in and it plays; without it the game is just silent music-wise.
+
+const KEY = 'td-audio-v1';
+const MUSIC_URL = 'assets/audio/bgm_main.mp3';
+const CROSSFADE = 1.6; // seconds of overlap when the loop restarts, hides the MP3 loop gap
+
+function loadSettings() {
+  try {
+    const o = JSON.parse(localStorage.getItem(KEY));
+    if (o && typeof o === 'object') {
+      const clamp = (v, d) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : d);
+      return { enabled: o.enabled !== false, music: clamp(o.music, 0.5), sfx: clamp(o.sfx, 0.8) };
+    }
+  } catch { /* ignore */ }
+  return { enabled: true, music: 0.5, sfx: 0.8 };
+}
+
 class SoundManager {
   constructor() {
-    this.enabled = true;
+    const s = loadSettings();
+    this.enabled = s.enabled;
+    this.musicVol = s.music;
+    this.sfxVol = s.sfx;
     this.ctx = null;
+    this.master = null;
+    this.sfxGain = null;
+    this.musicGain = null;
+    this.duckGain = null;
+    this.tracks = null;
+    this.cur = 0;
+    this.musicMissing = false;
+    this.fading = false;
+    this.last = {};
+    this.noiseBuf = null;
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.pauseMusic();
+      else this.resumeMusic();
+    });
+  }
+
+  save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({ enabled: this.enabled, music: this.musicVol, sfx: this.sfxVol }));
+    } catch { /* ignore */ }
   }
 
   init() {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtx) this.ctx = new AudioCtx();
+      if (!AudioCtx) return;
+      this.ctx = new AudioCtx();
+      this.master = this.ctx.createGain();
+      this.master.connect(this.ctx.destination);
+      this.sfxGain = this.ctx.createGain();
+      this.sfxGain.connect(this.master);
+      this.duckGain = this.ctx.createGain();
+      this.duckGain.connect(this.master);
+      this.musicGain = this.ctx.createGain();
+      this.musicGain.connect(this.duckGain);
+      this.applyVolumes();
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume();
-    }
+    if (this.ctx.state === 'suspended') this.ctx.resume();
   }
 
-  playTone(freq, duration, type = 'sine', volume = 0.12) {
-    if (!this.enabled) return;
-    this.init();
+  // slider value -> perceptual gain
+  applyVolumes() {
     if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.master.gain.setTargetAtTime(this.enabled ? 1 : 0, t, 0.03);
+    this.sfxGain.gain.setTargetAtTime(this.sfxVol * this.sfxVol, t, 0.03);
+    this.musicGain.gain.setTargetAtTime(this.musicVol * this.musicVol * 0.7, t, 0.05);
+  }
 
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
+  setEnabled(on) {
+    this.enabled = on;
+    this.applyVolumes();
+    if (on) this.resumeMusic();
+    else this.pauseMusic();
+    this.save();
+  }
+
+  setMusicVolume(v) {
+    this.musicVol = Math.min(1, Math.max(0, v));
+    this.applyVolumes();
+    this.save();
+  }
+
+  setSfxVolume(v) {
+    this.sfxVol = Math.min(1, Math.max(0, v));
+    this.applyVolumes();
+    this.save();
+  }
+
+  // ---------- music ----------
+  startMusic() {
+    this.init();
+    if (!this.ctx || this.musicMissing) return;
+    if (this.tracks) { this.resumeMusic(); return; } // already created (e.g. autoplay was blocked once)
+    this.tracks = [0, 1].map(() => {
+      const el = new Audio(MUSIC_URL);
+      el.preload = 'auto';
+      el.addEventListener('error', () => { this.musicMissing = true; this.stopTimer(); });
+      const src = this.ctx.createMediaElementSource(el); // routed through Web Audio so volume works on iOS too
+      const gain = this.ctx.createGain();
+      gain.gain.value = 0;
+      src.connect(gain);
+      gain.connect(this.musicGain);
+      return { el, gain };
+    });
+    const first = this.tracks[0];
+    first.gain.gain.value = 1;
+    if (this.enabled) first.el.play().catch(() => {});
+    this.timer = setInterval(() => this.tickLoop(), 200);
+  }
+
+  stopTimer() {
+    if (this.timer) { clearInterval(this.timer); this.timer = null; }
+  }
+
+  // Crossfade into a fresh copy shortly before the track ends so the loop has no gap.
+  tickLoop() {
+    if (!this.tracks || !this.enabled || document.hidden) return;
+    const a = this.tracks[this.cur];
+    const d = a.el.duration;
+    if (!Number.isFinite(d) || d < CROSSFADE * 3) {
+      a.el.loop = true; // too short to crossfade: plain loop
+      return;
+    }
+    if (!this.fading && !a.el.paused && a.el.currentTime >= d - CROSSFADE) {
+      const b = this.tracks[1 - this.cur];
+      b.el.currentTime = 0;
+      b.el.play().catch(() => {});
+      const t = this.ctx.currentTime;
+      b.gain.gain.cancelScheduledValues(t);
+      b.gain.gain.setValueAtTime(0, t);
+      b.gain.gain.linearRampToValueAtTime(1, t + CROSSFADE);
+      a.gain.gain.cancelScheduledValues(t);
+      a.gain.gain.setValueAtTime(1, t);
+      a.gain.gain.linearRampToValueAtTime(0, t + CROSSFADE);
+      this.fading = true;
+      this.cur = 1 - this.cur;
+      setTimeout(() => { a.el.pause(); this.fading = false; }, CROSSFADE * 1000 + 100);
+    }
+  }
+
+  pauseMusic() {
+    if (!this.tracks) return;
+    for (const t of this.tracks) t.el.pause();
+  }
+
+  resumeMusic() {
+    if (!this.tracks || !this.enabled || this.musicMissing) return;
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+    const t = this.tracks[this.cur];
+    t.el.play().catch(() => {});
+    if (this.fading) this.tracks[1 - this.cur].el.play().catch(() => {});
+  }
+
+  // Lower the music while a question is on screen, or fade it for the end screen.
+  duck(on, level = 0.35) {
+    if (!this.ctx) return;
+    this.duckGain.gain.setTargetAtTime(on ? level : 1, this.ctx.currentTime, 0.25);
+  }
+
+  // ---------- synth helpers ----------
+  gate(name, ms) {
+    const now = performance.now();
+    if (this.last[name] && now - this.last[name] < ms) return false;
+    this.last[name] = now;
+    return true;
+  }
+
+  ready() {
+    if (!this.enabled) return false;
+    this.init();
+    return !!this.ctx;
+  }
+
+  tone({ f, f2 = null, dur = 0.15, type = 'sine', vol = 0.1, delay = 0, lp = 0, attack = 0.005 }) {
+    const c = this.ctx;
+    const t0 = c.currentTime + delay;
+    const osc = c.createOscillator();
+    const g = c.createGain();
     osc.type = type;
-    osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
-
-    gain.gain.setValueAtTime(volume, this.ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
-
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start();
-    osc.stop(this.ctx.currentTime + duration);
+    osc.frequency.setValueAtTime(f, t0);
+    if (f2) osc.frequency.exponentialRampToValueAtTime(f2, t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(vol, t0 + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    let node = osc;
+    if (lp) {
+      const filt = c.createBiquadFilter();
+      filt.type = 'lowpass';
+      filt.frequency.value = lp;
+      osc.connect(filt);
+      node = filt;
+    }
+    node.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.02);
   }
 
-  playBuild() {
-    this.playTone(523.25, 0.1, 'triangle', 0.15);
-    setTimeout(() => this.playTone(659.25, 0.15, 'triangle', 0.15), 70);
+  noise({ dur = 0.1, vol = 0.1, delay = 0, hp = 0, lp = 0 }) {
+    const c = this.ctx;
+    if (!this.noiseBuf) {
+      this.noiseBuf = c.createBuffer(1, c.sampleRate, c.sampleRate);
+      const d = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const t0 = c.currentTime + delay;
+    const src = c.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.loop = true;
+    const g = c.createGain();
+    g.gain.setValueAtTime(vol, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    let node = src;
+    if (hp) {
+      const f = c.createBiquadFilter();
+      f.type = 'highpass';
+      f.frequency.value = hp;
+      node.connect(f);
+      node = f;
+    }
+    if (lp) {
+      const f = c.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = lp;
+      node.connect(f);
+      node = f;
+    }
+    node.connect(g);
+    g.connect(this.sfxGain);
+    src.start(t0);
+    src.stop(t0 + dur + 0.02);
   }
 
+  // ---------- effects ----------
   playShoot(type) {
-    if (type === 'arrow') this.playTone(720, 0.06, 'sine', 0.06);
-    else if (type === 'magic') this.playTone(440, 0.12, 'triangle', 0.08);
-    else if (type === 'ice') this.playTone(880, 0.1, 'sine', 0.06);
-    else if (type === 'fire') this.playTone(320, 0.08, 'sawtooth', 0.05);
-    else if (type === 'lightning') this.playTone(980, 0.09, 'square', 0.05);
-    else if (type === 'cannon') this.playTone(140, 0.18, 'triangle', 0.12);
-  }
-
-  playCorrect() {
-    this.playTone(523.25, 0.12, 'triangle', 0.18);
-    setTimeout(() => this.playTone(659.25, 0.12, 'triangle', 0.18), 90);
-    setTimeout(() => this.playTone(783.99, 0.22, 'triangle', 0.2), 180);
-  }
-
-  playWrong() {
-    this.playTone(220, 0.18, 'sawtooth', 0.1);
-    setTimeout(() => this.playTone(180, 0.22, 'sawtooth', 0.1), 120);
+    if (!this.gate(`shoot_${type}`, 45) || !this.ready()) return;
+    switch (type) {
+      case 'arrow':
+        this.tone({ f: 1100, f2: 600, dur: 0.07, type: 'triangle', vol: 0.07 });
+        this.noise({ dur: 0.05, vol: 0.03, hp: 2500 });
+        break;
+      case 'magic':
+        this.tone({ f: 600, f2: 1200, dur: 0.18, vol: 0.07 });
+        this.tone({ f: 1800, dur: 0.1, vol: 0.03, delay: 0.05 });
+        break;
+      case 'ice':
+        this.tone({ f: 1400, f2: 900, dur: 0.12, type: 'triangle', vol: 0.06 });
+        this.noise({ dur: 0.08, vol: 0.03, hp: 5000 });
+        break;
+      case 'fire':
+        this.noise({ dur: 0.14, vol: 0.07, lp: 1400 });
+        this.tone({ f: 200, f2: 120, dur: 0.1, type: 'sawtooth', vol: 0.03, lp: 600 });
+        break;
+      case 'lightning':
+        this.noise({ dur: 0.12, vol: 0.06, hp: 3000 });
+        this.tone({ f: 1500, f2: 220, dur: 0.1, type: 'square', vol: 0.03, lp: 3000 });
+        break;
+      case 'cannon':
+        this.tone({ f: 150, f2: 45, dur: 0.26, vol: 0.22 });
+        this.noise({ dur: 0.16, vol: 0.1, lp: 700 });
+        break;
+      default:
+        this.tone({ f: 700, dur: 0.06, vol: 0.05 });
+    }
   }
 
   playEnemyDefeat() {
-    this.playTone(587.33, 0.08, 'sine', 0.08);
+    if (!this.gate('defeat', 40) || !this.ready()) return;
+    this.tone({ f: 700, f2: 1100, dur: 0.07, vol: 0.06 });
+  }
+
+  playBuild() {
+    if (!this.ready()) return;
+    // tower lands ~0.3s after the click
+    this.tone({ f: 180, f2: 70, dur: 0.16, vol: 0.2, delay: 0.28 });
+    this.noise({ dur: 0.1, vol: 0.07, lp: 900, delay: 0.28 });
+    this.tone({ f: 523.25, dur: 0.1, type: 'triangle', vol: 0.08, delay: 0.3 });
+    this.tone({ f: 659.25, dur: 0.14, type: 'triangle', vol: 0.08, delay: 0.37 });
+  }
+
+  playUpgrade() {
+    if (!this.ready()) return;
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.tone({ f, dur: 0.18, type: 'triangle', vol: 0.1, delay: i * 0.07 }));
+    this.tone({ f: 2093, dur: 0.4, vol: 0.03, delay: 0.25 });
+  }
+
+  playSell() {
+    if (!this.ready()) return;
+    this.tone({ f: 1568, dur: 0.12, vol: 0.07 });
+    this.tone({ f: 2093, dur: 0.18, vol: 0.07, delay: 0.07 });
+    this.noise({ dur: 0.08, vol: 0.04, hp: 6000 });
+  }
+
+  playCoin() {
+    if (!this.gate('coin', 70) || !this.ready()) return;
+    this.tone({ f: 1318, f2: 1760, dur: 0.09, vol: 0.05 });
+  }
+
+  playCorrect() {
+    if (!this.ready()) return;
+    [523.25, 659.25, 783.99].forEach((f, i) => this.tone({ f, dur: i === 2 ? 0.24 : 0.13, type: 'triangle', vol: 0.16, delay: i * 0.09 }));
+  }
+
+  // gentle on purpose: kids should not be startled by a wrong answer
+  playWrong() {
+    if (!this.ready()) return;
+    this.tone({ f: 330, f2: 262, dur: 0.22, vol: 0.1 });
+    this.tone({ f: 262, f2: 220, dur: 0.26, vol: 0.09, delay: 0.14 });
+  }
+
+  playWaveStart() {
+    if (!this.ready()) return;
+    [392, 523.25, 659.25].forEach((f, i) => this.tone({ f, dur: i === 2 ? 0.35 : 0.14, type: 'square', vol: 0.05, lp: 2200, delay: i * 0.13 }));
+  }
+
+  playBossWarning() {
+    if (!this.ready()) return;
+    for (let i = 0; i < 2; i++) {
+      this.tone({ f: 98, f2: 87, dur: 0.5, type: 'sawtooth', vol: 0.12, lp: 500, delay: i * 0.55 });
+      this.tone({ f: 49, dur: 0.5, vol: 0.14, delay: i * 0.55 });
+    }
+    this.noise({ dur: 1.2, vol: 0.06, lp: 220 });
+  }
+
+  playVictory() {
+    if (!this.ready()) return;
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => this.tone({ f, dur: 0.16, type: 'triangle', vol: 0.12, delay: i * 0.11 }));
+    [1046.5, 1318.5, 1568].forEach((f) => this.tone({ f, dur: 0.9, type: 'triangle', vol: 0.09, delay: 0.6 }));
+  }
+
+  playDefeat() {
+    if (!this.ready()) return;
+    [440, 349.23, 293.66, 220].forEach((f, i) => this.tone({ f, dur: 0.4, type: 'triangle', vol: 0.1, delay: i * 0.3 }));
   }
 }
 

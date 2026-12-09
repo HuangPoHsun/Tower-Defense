@@ -170,6 +170,7 @@ export class MultiplicationQuiz {
     const card = this.modal.querySelector('.quiz-card');
     if (card) card.classList.remove('ok', 'bad');
     this.modal.classList.remove('hidden');
+    sound.duck(true);
   }
 
   handleAnswer(btn, selected, answer, a, b) {
@@ -224,6 +225,7 @@ export class MultiplicationQuiz {
     this.feedbackEl.classList.remove('hidden');
     setTimeout(() => {
       this.modal.classList.add('hidden');
+      sound.duck(false);
       if (this.currentCallback) this.currentCallback(isCorrect);
     }, isCorrect ? 900 : 1500);
   }
