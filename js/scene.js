@@ -10,7 +10,7 @@ import {
   createRoofTileTextures,
   createCloudTexture,
 } from './textures.js';
-import { cloneModel, tintModel } from './models.js';
+import { cloneModel, tintModel, disposeObject } from './models.js';
 import { createWorld } from './world.js';
 import { createAmbient } from './ambient.js';
 
@@ -234,6 +234,7 @@ export function createScene(container) {
   const buildableTiles = [];
   // Seamless tile geometry (no ugly grid gaps)
   const tileGeo = new THREE.BoxGeometry(TILE_SIZE * 1.002, 0.4, TILE_SIZE * 1.002);
+  tileGeo.userData.shared = true; // reused by every map
 
   // Clean, vibrant stylized colors for tiles (harmonizes with Kenney GLB models)
   function loadMap(mapId = 'grass') {
@@ -251,11 +252,15 @@ export function createScene(container) {
     ambient.reset();
     world.setMap(mapId); // must run before the castle is placed below (it resets the castle beacon)
 
+    if (scene.background && scene.background.isTexture) scene.background.dispose();
     scene.background = createSkyTexture(cfg.colors.skyTop, cfg.colors.skyBottom);
     scene.fog = new THREE.Fog(cfg.colors.fog, 38, 82);
 
+    // Free the previous map's GPU resources; removing alone left ~300 geometries behind per switch.
     while (mapGroup.children.length > 0) {
-      mapGroup.remove(mapGroup.children[0]);
+      const old = mapGroup.children[0];
+      mapGroup.remove(old);
+      disposeObject(old);
     }
     buildableTiles.length = 0;
 
