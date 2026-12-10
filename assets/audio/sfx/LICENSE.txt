@@ -9,6 +9,10 @@ Sound effects in this folder
    Cheng et al., "Taming Multimodal Joint Training for High-Quality Video-to-Audio Synthesis", CVPR 2025.
    The model checkpoints are released under CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/):
    attribution required, NON-COMMERCIAL USE ONLY. Vocoder: NVIDIA BigVGAN v2 (MIT).
-   Files: fire0, ice0, zap0, magic0, cannon0, horn0
+   Files: fire0, ice0, zap0, magic0, cannon0
    Generated from text prompts, then normalised / limited. If this project is ever used commercially,
-   replace these six files first (the game falls back to synthesized sounds if they are missing).
+   replace these five files first (the game falls back to synthesized sounds if they are missing).
+
+3) Synthesized by the project author's script (no third-party material)
+   Files: horn0 (a bugle "charge" call; traditional bugle calls are public domain)
+   Same license as this project.
