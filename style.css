@@ -1208,3 +1208,7 @@ body {
 .upg-warn .icon, .upg-warn svg { width: 1em; height: 1em; vertical-align: -0.12em; }
 
 .float-text.heal { font-size: 15px; color: #86efac; font-weight: 900; -webkit-text-stroke: 3px rgba(5, 46, 22, 0.85); paint-order: stroke fill; }
+
+/* No double-tap / pinch page zoom: kids double-tap in excitement and the zoomed page breaks taps. */
+html, body { touch-action: manipulation; -ms-touch-action: manipulation; }
+button, .modal, .tower-card { touch-action: manipulation; }

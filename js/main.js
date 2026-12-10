@@ -724,6 +724,9 @@ window.addEventListener('pointerdown', (e) => {
 // Touch devices have no hover, so building is two-step: first tap previews the
 // range on that tile, second tap on the same tile confirms the build.
 let lastPointerType = 'mouse';
+// iOS Safari ignores user-scalable=no: block its pinch gesture and double-tap zoom here as well.
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 let pendingTile = null;
 window.addEventListener('pointerdown', (e) => { lastPointerType = e.pointerType; }, true);
 
@@ -803,24 +806,28 @@ function updateBuildMarks(dt) {
 }
 
 function getTileFromPointer(clientX, clientY) {
-  pointer.x = (clientX / window.innerWidth) * 2 - 1;
-  pointer.y = -(clientY / window.innerHeight) * 2 + 1;
+  // Map through the canvas rect (not window size) so taps stay accurate even if the page is offset or zoomed.
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
 
-  // Check placed towers first so clicking a 3D tower selects it for upgrading
+  // Towers first, then trees/rocks. Take the NEAREST hit: the ray also passes through objects
+  // behind the one the player tapped, and list order would pick a far one.
+  let best = null;
+  let bestDist = Infinity;
   for (const t of towers) {
-    if (raycaster.intersectObject(t.mesh, true).length > 0) {
-      return t.tile;
-    }
+    const hit = raycaster.intersectObject(t.mesh, true)[0];
+    if (hit && hit.distance < bestDist) { bestDist = hit.distance; best = t.tile; }
   }
+  if (best) return best;
 
-  // Check obstacles next so clicking directly on a 3D tree/rock works effortlessly
-  const obstacleTiles = buildableTiles.filter((t) => t.userData.obstacle);
-  for (const t of obstacleTiles) {
-    if (raycaster.intersectObject(t.userData.obstacle, true).length > 0) {
-      return t;
-    }
+  for (const t of buildableTiles) {
+    if (!t.userData.obstacle) continue;
+    const hit = raycaster.intersectObject(t.userData.obstacle, true)[0];
+    if (hit && hit.distance < bestDist) { bestDist = hit.distance; best = t; }
   }
+  if (best) return best;
 
   const hits = raycaster.intersectObjects(buildableTiles);
   return hits.length > 0 ? hits[0].object : null;
