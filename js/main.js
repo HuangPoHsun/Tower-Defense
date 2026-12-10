@@ -158,6 +158,8 @@ function showToast(msg, duration = 2200) {
 const upgradePanel = document.getElementById('upgrade-panel');
 const upgTitle = document.getElementById('upg-title');
 const upgStats = document.getElementById('upg-stats');
+const btnUpgRepairQuiz = document.getElementById('btn-upg-repair-quiz');
+const btnUpgRepairGold = document.getElementById('btn-upg-repair-gold');
 const btnUpgGold = document.getElementById('btn-upg-gold');
 const btnUpgQuiz = document.getElementById('btn-upg-quiz');
 const btnUpgSell = document.getElementById('btn-upg-sell');
@@ -174,7 +176,20 @@ function selectPlacedTower(tower) {
   const lvLabel = tower.level >= tower.maxLevel ? 'Lv.MAX' : `Lv.${tower.level}`;
   const tint = `#${tower.baseConfig.color.toString(16).padStart(6, '0')}`;
   upgTitle.innerHTML = `<span class="ic-wrap" style="color:${tint}">${I('tower')}</span> ${tower.baseConfig.name} ${lvLabel}`;
-  upgStats.textContent = `攻擊 ${tower.config.damage} · 射程 ${tower.config.range}`;
+  const hpText = tower.broken
+    ? `<span class="upg-warn">已損壞停擺 (0/${tower.maxHp})</span>`
+    : `耐久 ${tower.hp}/${tower.maxHp}`;
+  upgStats.innerHTML = `攻擊 ${tower.config.damage} · 射程 ${tower.config.range} · ${hpText}`;
+
+  const REPAIR_COST = 15;
+  if (tower.hp < tower.maxHp) {
+    btnUpgRepairQuiz.classList.remove('hidden');
+    btnUpgRepairGold.classList.remove('hidden');
+    btnUpgRepairGold.disabled = state.gold < REPAIR_COST;
+  } else {
+    btnUpgRepairQuiz.classList.add('hidden');
+    btnUpgRepairGold.classList.add('hidden');
+  }
 
   const upgCost = tower.getUpgradeCost();
   if (upgCost === null) {
@@ -207,6 +222,32 @@ function selectPlacedTower(tower) {
   rangeIndicator.userData.borderMat.color.setHex(tower.baseConfig.color);
   rangeIndicator.visible = true;
 }
+
+btnUpgRepairQuiz.addEventListener('click', () => {
+  if (!selectedPlacedTower || selectedPlacedTower.hp >= selectedPlacedTower.maxHp) return;
+  const towerRef = selectedPlacedTower;
+  quiz.open({
+    badge: `${I('bulb')} 修復${towerRef.baseConfig.name}挑戰`,
+    successMsg: `${I('sparkles')} 答對了！${towerRef.baseConfig.name}已滿血修復！`,
+    onResult: (isCorrect) => {
+      if (isCorrect) {
+        state.correctCount += 1;
+        towerRef.repair();
+        updateHUD();
+        if (selectedPlacedTower === towerRef) selectPlacedTower(towerRef);
+      }
+    },
+  });
+});
+
+btnUpgRepairGold.addEventListener('click', () => {
+  if (!selectedPlacedTower || selectedPlacedTower.hp >= selectedPlacedTower.maxHp) return;
+  if (state.gold < 15) return;
+  state.gold -= 15;
+  selectedPlacedTower.repair();
+  updateHUD();
+  selectPlacedTower(selectedPlacedTower);
+});
 
 btnUpgGold.addEventListener('click', () => {
   if (!selectedPlacedTower) return;
@@ -885,7 +926,7 @@ function animate(now) {
     // Update enemies
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i];
-      e.update(dt, enemies);
+      e.update(dt, enemies, towers);
       if (e.dead) {
         if (e.reachedEnd) {
           state.lives = Math.max(0, state.lives - (e.lifeDamage || 1));

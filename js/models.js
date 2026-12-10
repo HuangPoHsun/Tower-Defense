@@ -8,7 +8,7 @@ const cache = {};
 const MODEL_FILES = {
   tower_arrow: 'assets/kaykit/buildings/blue/building_tower_base_blue.gltf',
   tower_magic: 'assets/kaykit/buildings/blue/building_tower_B_blue.gltf',
-  tower_ice: 'assets/kaykit/buildings/green/building_tower_B_green.gltf',
+  tower_ice: 'assets/kaykit/buildings/blue/building_tower_A_blue.gltf',
   tower_fire: 'assets/kaykit/buildings/red/building_tower_base_red.gltf',
   tower_lightning: 'assets/kaykit/buildings/yellow/building_tower_base_yellow.gltf',
   tower_cannon: 'assets/kaykit/buildings/red/building_tower_catapult_red.gltf',
@@ -27,6 +27,9 @@ const MODEL_FILES = {
   enemy_normal: 'assets/kaykit/enemies/Skeleton_Minion.glb',
   enemy_runner: 'assets/kaykit/enemies/Skeleton_Rogue.glb',
   enemy_tank: 'assets/kaykit/enemies/Skeleton_Warrior.glb',
+  enemy_healer: 'assets/kaykit/enemies/Mage.glb',
+  enemy_rally: 'assets/kaykit/enemies/Rogue_Hooded.glb',
+  enemy_molten: 'assets/kaykit/enemies/Barbarian.glb',
   enemy_boss: 'assets/kaykit/enemies/Skeleton_Mage.glb',
   weapon_blade: 'assets/kaykit/weapons/Skeleton_Blade.gltf',
   weapon_crossbow: 'assets/kaykit/weapons/Skeleton_Crossbow.gltf',
@@ -75,6 +78,28 @@ export function cloneModel(key, scale = 1.0) {
   });
   clone.scale.set(scale, scale, scale);
   return clone;
+}
+
+export function cloneNormalizedTower(key, targetFootprint = 1.45, maxHeight = 3.1) {
+  const clone = cloneModel(key, 1.0);
+  if (!clone) return null;
+  clone.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(clone);
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(size);
+  box.getCenter(center);
+
+  const horiz = Math.max(size.x, size.z, 0.001);
+  let s = targetFootprint / horiz;
+  if (size.y * s > maxHeight) s = maxHeight / size.y;
+
+  clone.scale.set(s, s, s);
+  clone.position.set(-center.x * s, -box.min.y * s, -center.z * s);
+
+  const group = new THREE.Group();
+  group.add(clone);
+  return { group, topY: size.y * s };
 }
 
 // Free GPU resources owned by an object tree (call after removing it from the scene).
@@ -151,6 +176,21 @@ function findHandSlot(root, side) {
 
 export function equipSkeletonWeapons(root, kind) {
   if (!root) return;
+
+  // Adventurer GLBs bundle all weapon variants pre-attached; hide extras so each holds a clean loadout
+  const hideMap = {
+    healer: ['2H_Staff', 'Spellbook'],
+    rally:  ['2H_Crossbow', 'Knife', 'Knife_Offhand'],
+    molten: ['1H_Axe_Offhand', '2H_Axe', 'Mug'],
+  };
+  const toHide = hideMap[kind];
+  if (toHide) {
+    root.traverse((obj) => {
+      if (toHide.includes(obj.name)) obj.visible = false;
+    });
+    return;
+  }
+
   const rightHand = findHandSlot(root, 'r');
   const leftHand = findHandSlot(root, 'l');
 

@@ -244,6 +244,7 @@ body {
 .upg-btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.06); }
 .upg-btn:disabled { background: #94a3b8 !important; cursor: not-allowed; }
 .upg-btn.gold { background: #0284c7; }
+.upg-btn.repair { background: #10b981; }
 .upg-btn.quiz { background: #f59e0b; }
 .upg-btn.sell { background: #ef4444; }
 .upg-btn.close { background: #e2e8f0; color: #334155; padding: 6px 9px; }

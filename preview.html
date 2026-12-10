@@ -33,17 +33,18 @@
 <body>
   <div id="header">
     <span>🎨 3D 素材展示圖鑑（可拖曳旋轉、滾輪縮放）</span>
+    <button id="btn-demo-atk" style="background:#f59e0b;color:#fff;border:none;padding:5px 12px;border-radius:999px;font-weight:800;cursor:pointer;">⚡ 展示攻擊動畫</button>
     <a href="index.html">⬅️ 回到遊戲</a>
   </div>
   <div id="labels">
-    後排：🏹 弓箭塔 · 🔮 魔法塔 · ❄️ 冰凍塔 · 🔥 火焰塔 · ⚡ 雷電塔 · 💣 砲彈塔 · 🏰 城堡　｜　前排：💀 4種骷髏 · 🌲 樹 · 🪨 石頭
+    後排：🏹 弓箭 · 🔮 魔法 · ❄️ 冰凍 · 🔥 火焰 · ⚡ 雷電 · 💣 砲彈 · 🏰 城堡　｜　前排：💀 7種骷髏（普通·疾風·重裝·治療·號角·熔岩·Boss）· 🌲 樹 · 🪨 石頭
   </div>
   <script type="module">
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     import { preloadModels, cloneModel, createModelMixer, tintSkeletonOutfit, equipSkeletonWeapons } from './js/models.js';
-    import { Tower } from './js/entities.js';
+    import { Tower } from './js/entities.js?v=5';
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xbae6fd);
@@ -87,7 +88,8 @@
       // Back row: 6 Towers + Castle
       const towerTypes = ['arrow', 'magic', 'ice', 'fire', 'lightning', 'cannon'];
       towerTypes.forEach((type, i) => {
-        const t = new Tower(type, new THREE.Vector3(-9 + i * 2.8, -0.2, -2.2), scene, null);
+        const t = new Tower(type, new THREE.Vector3(-9 + i * 2.8, 0, -2.2), scene, null, { animateBuild: false });
+        t.mesh.position.y = 0;
         towers.push(t);
       });
 
@@ -97,21 +99,23 @@
         scene.add(castle);
       }
 
-      // Front row: 4 Skeletons (with distinct colors, weapons & animated Walking/Idle pose!) + Grounded Tree + Rock
+      // Front row: all 7 distinct enemy 3D models + Grounded Tree + Rock
       const enemies = [
-        ['enemy_normal', 'normal'],
-        ['enemy_runner', 'runner'],
-        ['enemy_tank', 'tank'],
-        ['enemy_boss', 'boss'],
+        { kind: 'normal', model: 'normal', scale: 0.7 },
+        { kind: 'runner', model: 'runner', scale: 0.65, tint: [0x4ade80, 0x15803d, 0.18] },
+        { kind: 'tank',   model: 'tank',   scale: 0.78, tint: [0xfbbf24, 0x92400e, 0.15] },
+        { kind: 'healer', model: 'healer', scale: 0.74 },
+        { kind: 'rally',  model: 'rally',  scale: 0.68 },
+        { kind: 'molten', model: 'molten', scale: 0.78 },
+        { kind: 'boss',   model: 'boss',   scale: 0.92, tint: [0xf43f5e, 0x881337, 0.35] },
       ];
-      enemies.forEach(([key, kind], i) => {
-        const m = cloneModel(key, kind === 'boss' ? 0.9 : 0.7);
+      enemies.forEach((e, i) => {
+        const key = `enemy_${e.model}`;
+        const m = cloneModel(key, e.scale);
         if (m) {
-          if (kind === 'runner') tintSkeletonOutfit(m, 0x4ade80, 0x15803d, 0.18);
-          else if (kind === 'tank') tintSkeletonOutfit(m, 0xfbbf24, 0x92400e, 0.15);
-          else if (kind === 'boss') tintSkeletonOutfit(m, 0xf43f5e, 0x881337, 0.35);
-          equipSkeletonWeapons(m, kind);
-          m.position.set(-7.5 + i * 2.4, 0, 2.2);
+          if (e.tint) tintSkeletonOutfit(m, ...e.tint);
+          equipSkeletonWeapons(m, e.kind);
+          m.position.set(-9.5 + i * 2.0, 0, 2.2);
           scene.add(m);
           const mixer = createModelMixer(key, m, ['Walking_A', 'Idle']);
           if (mixer) mixers.push(mixer);
@@ -129,11 +133,11 @@
       treeGroup.add(trunk);
       const tree = cloneModel('tree_single_a', 1.75);
       if (tree) { tree.position.y = 0.42; treeGroup.add(tree); }
-      treeGroup.position.set(3.2, 0, 2.2);
+      treeGroup.position.set(5.2, 0, 2.2);
       scene.add(treeGroup);
 
       const rock = cloneModel('rock_large', 2.0);
-      if (rock) { rock.position.set(6.5, 0, 2.2); scene.add(rock); }
+      if (rock) { rock.position.set(8.2, 0, 2.2); scene.add(rock); }
     });
 
     window.addEventListener('resize', () => {
@@ -142,6 +146,15 @@
       renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
+    function triggerDemoAttacks() {
+      for (const t of towers) {
+        t.atkAnim = 1;
+        if (t.turret) t.turret.rotation.y = Math.sin(performance.now() * 0.002) * 0.8;
+      }
+    }
+    document.getElementById('btn-demo-atk').addEventListener('click', triggerDemoAttacks);
+
+    let demoTimer = 1.5;
     let last = performance.now();
     function animate(now) {
       requestAnimationFrame(animate);
@@ -149,6 +162,11 @@
       last = now;
       controls.update();
       for (const m of mixers) m.update(dt);
+      demoTimer -= dt;
+      if (demoTimer <= 0) {
+        demoTimer = 2.4;
+        triggerDemoAttacks();
+      }
       for (const t of towers) {
         t.animateVisuals(dt);
       }

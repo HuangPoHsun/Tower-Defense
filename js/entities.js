@@ -3,7 +3,7 @@ import { PATH_WAYPOINTS, gridToWorld } from './scene.js';
 import { sound } from './sound.js';
 import { createStoneTextures, createWoodTexture, createRoofTileTextures } from './textures.js';
 import { fx } from './fx.js';
-import { cloneModel, tintModel, tintSkeletonOutfit, createModelMixer, equipSkeletonWeapons, disposeObject } from './models.js';
+import { cloneModel, cloneNormalizedTower, tintModel, tintSkeletonOutfit, createModelMixer, equipSkeletonWeapons, disposeObject } from './models.js';
 
 const towerStoneTex = createStoneTextures('#8b939c');
 const towerWoodTex = createWoodTexture('#6b4423');
@@ -35,7 +35,8 @@ const ENEMY_RING_COLORS = { normal: 0xe2e8f0, runner: 0x4ade80, tank: 0xfbbf24, 
 const ENEMY_SCALE = 1.4;
 const ENEMY_RING_SCALE = { normal: 1.25, runner: 1.1, tank: 1.5, boss: 2.2, healer: 1.25, rally: 1.2, molten: 1.5 };
 // Late-wave kinds reuse the existing skeleton models (retinted) so no new assets are loaded.
-const ENEMY_MODEL_KIND = { healer: 'boss', rally: 'runner', molten: 'tank' };
+// Each enemy kind now has its own dedicated 3D model!
+const ENEMY_MODEL_KIND = {};
 const HEAL_RADIUS = 3.4;
 const RALLY_BOOST = 1.3;
 const ENEMY_RING_MATS = {};
@@ -149,12 +150,12 @@ export class PillarEffect {
 }
 
 export const TOWER_CONFIG = {
-  arrow:     { name: '弓箭塔', cost: 50,  range: 5.5, cooldown: 0.7,  damage: 22, color: 0xf59e0b, projColor: 0xfbbf24 },
-  magic:     { name: '魔法塔', cost: 80,  range: 4.8, cooldown: 1.3,  damage: 40, splash: 2.2, color: 0x8b5cf6, projColor: 0xc084fc },
-  ice:       { name: '冰凍塔', cost: 70,  range: 4.5, cooldown: 1.1,  damage: 14, slow: 0.5, color: 0x06b6d4, projColor: 0x67e8f9 },
-  fire:      { name: '火焰塔', cost: 90,  range: 4.2, cooldown: 0.45, damage: 18, color: 0xef4444, projColor: 0xf97316 },
-  lightning: { name: '雷電塔', cost: 100, range: 6.5, cooldown: 1.0,  damage: 55, color: 0xeab308, projColor: 0xfef08a },
-  cannon:    { name: '砲彈塔', cost: 120, range: 5.0, cooldown: 1.8,  damage: 70, splash: 2.8, color: 0x334155, projColor: 0xff6b35 },
+  arrow:     { name: '弓箭塔', cost: 50,  hp: 80,  range: 5.5, cooldown: 0.7,  damage: 22, color: 0xf59e0b, projColor: 0xfbbf24 },
+  magic:     { name: '魔法塔', cost: 80,  hp: 80,  range: 4.8, cooldown: 1.3,  damage: 40, splash: 2.2, color: 0x8b5cf6, projColor: 0xc084fc },
+  ice:       { name: '冰凍塔', cost: 70,  hp: 100, range: 4.5, cooldown: 1.1,  damage: 14, slow: 0.5, color: 0x06b6d4, projColor: 0x67e8f9 },
+  fire:      { name: '火焰塔', cost: 90,  hp: 100, range: 4.2, cooldown: 0.45, damage: 18, color: 0xef4444, projColor: 0xf97316 },
+  lightning: { name: '雷電塔', cost: 100, hp: 80,  range: 6.5, cooldown: 1.0,  damage: 55, color: 0xeab308, projColor: 0xfef08a },
+  cannon:    { name: '砲彈塔', cost: 120, hp: 130, range: 5.0, cooldown: 1.8,  damage: 70, splash: 2.8, color: 0x334155, projColor: 0xff6b35 },
 };
 
 // Balance knobs: upgrading must beat simply stacking more level-1 towers.
@@ -183,6 +184,10 @@ export class Tower {
     this.config = { ...this.baseConfig };
     this.level = 1;
     this.maxLevel = 3;
+    this.maxHp = this.baseConfig.hp || 100;
+    this.hp = this.maxHp;
+    this.broken = false;
+    this.smokeT = 0;
     this.totalSpent = this.baseConfig.cost;
     this.upgradeFails = 0; // consecutive wrong answers on this tower's upgrade quiz
     this.upgradeLocked = false; // two in a row: this tower can no longer be upgraded
@@ -196,6 +201,25 @@ export class Tower {
     this.mesh.position.copy(this.position);
     this.mesh.position.y = 0.2;
     scene.add(this.mesh);
+
+    // Floating durability bar (hidden while at full HP)
+    this.hpBar = new THREE.Group();
+    this.hpBar.position.y = 3.25;
+    this.hpBar.visible = false;
+    const hpBg = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.0, 0.14),
+      new THREE.MeshBasicMaterial({ color: 0x334155, side: THREE.DoubleSide })
+    );
+    hpBg.rotation.x = -Math.PI / 4;
+    this.hpBar.add(hpBg);
+    this.hpFill = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.96, 0.1),
+      new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide })
+    );
+    this.hpFill.position.z = 0.01;
+    this.hpFill.rotation.x = -Math.PI / 4;
+    this.hpBar.add(this.hpFill);
+    this.mesh.add(this.hpBar);
 
     // Visual state: drop-in build animation, recoil, upgrade halos, fever glow
     this.baseScale = 1;
@@ -299,10 +323,45 @@ export class Tower {
     return Math.round(this.totalSpent * 0.5);
   }
 
+  takeDamage(amount) {
+    if (this.broken) return;
+    this.hp = Math.max(0, this.hp - amount);
+    const ratio = this.hp / this.maxHp;
+    this.hpBar.visible = true;
+    this.hpFill.material.color.setHex(ratio > 0.6 ? 0x22c55e : ratio > 0.3 ? 0xfacc15 : 0xef4444);
+    this.hpFill.scale.x = Math.max(0.001, ratio);
+    this.hpFill.position.x = -(1 - ratio) * 0.48;
+    fx.floatText(this.position, `-${amount}`, 'dmg');
+
+    if (this.hp <= 0) {
+      this.broken = true;
+      this.setFever(false);
+      fx.floatText(this.position, '損壞停擺!', 'dmg big');
+      _sparkPos.copy(this.position);
+      _sparkPos.y += 1.2;
+      fx.burst(_sparkPos, { count: 16, color: 0x94a3b8, speed: 3, size: 0.16, life: 0.7, gravity: 4, glow: false });
+    }
+  }
+
+  repair() {
+    this.hp = this.maxHp;
+    this.broken = false;
+    this.hpBar.visible = false;
+    _sparkPos.copy(this.position);
+    _sparkPos.y += 1.2;
+    fx.burst(_sparkPos, { count: 18, color: 0x4ade80, speed: 3.5, size: 0.14, life: 0.7, gravity: -1.5, up: 1 });
+    fx.floatText(this.position, '修復完成!', 'heal');
+    sound.playBuild();
+  }
+
   upgrade(costPaid) {
     if (this.level >= this.maxLevel) return false;
     this.level += 1;
     this.totalSpent += costPaid;
+    this.maxHp = Math.round(this.maxHp * 1.4);
+    this.hp = this.maxHp;
+    this.broken = false;
+    this.hpBar.visible = false;
     this.config.damage = Math.round(this.config.damage * UPGRADE_DMG_MULT);
     this.config.range = +(this.config.range + 0.8).toFixed(1);
     this.config.cooldown = +(this.config.cooldown * UPGRADE_CD_MULT).toFixed(2);
@@ -356,432 +415,370 @@ export class Tower {
   }
 
   createMesh() {
-    const glb = cloneModel(`tower_${this.type}`, 1.28);
-    if (glb) {
-      const wrapper = new THREE.Group();
-
-      // Clean stone foundation pad to anchor the tower neatly on the grass tile
-      const pad = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.84, 0.9, 0.1, 8),
-        new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85, flatShading: true })
-      );
-      pad.position.y = 0.05;
-      pad.receiveShadow = true;
-      wrapper.add(pad);
-
-      glb.position.y = 0.08;
-      wrapper.add(glb);
-
-      // Arrow Tower: mount a rotating 3D Wooden Crossbow / Ballista on the open battlement deck!
-      if (this.type === 'arrow') {
-        tintModel(glb, 0xf5e6c4, 0x000000, 0); // warm timber-and-sand tone
-        const turret = new THREE.Group();
-        turret.position.y = 1.65;
-
-        const woodMat = new THREE.MeshStandardMaterial({ map: towerWoodTex, roughness: 0.78 });
-        const metalMat = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.7, roughness: 0.25 });
-        const stringMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
-
-        // Pivot base & crossbow stock
-        const mount = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.2, 8), woodMat);
-        turret.add(mount);
-
-        const stock = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.85), woodMat);
-        stock.position.set(0, 0.16, 0.12);
-        stock.castShadow = true;
-        turret.add(stock);
-
-        // Bow limbs (angled left & right)
-        for (const side of [-1, 1]) {
-          const limb = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.08, 0.1), woodMat);
-          limb.position.set(side * 0.24, 0.18, 0.42);
-          limb.rotation.y = side * -0.35;
-          limb.castShadow = true;
-          turret.add(limb);
-
-          const tip = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), metalMat);
-          tip.position.set(side * 0.45, 0.18, 0.34);
-          turret.add(tip);
-        }
-
-        // Bowstring
-        const string = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.02, 0.02), stringMat);
-        string.position.set(0, 0.18, 0.26);
-        turret.add(string);
-
-        // Loaded Arrow (shaft + arrowhead)
-        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.78, 6), woodMat);
-        shaft.rotation.x = Math.PI / 2;
-        shaft.position.set(0, 0.24, 0.24);
-        turret.add(shaft);
-
-        const head = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.2, 4), metalMat);
-        head.rotation.x = Math.PI / 2;
-        head.position.set(0, 0.24, 0.68);
-        turret.add(head);
-
-        wrapper.add(turret);
-        this.turret = turret;
-      } else if (this.type === 'magic') {
-        tintModel(glb, 0xf0abfc, 0x581c87, 0.08);
-        const goldMat = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.78, roughness: 0.22 });
-        const crystal = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.32),
-          new THREE.MeshStandardMaterial({ color: 0xc084fc, emissive: 0x7e22ce, emissiveIntensity: 0.75, roughness: 0.12, metalness: 0.2 })
-        );
-        crystal.position.y = 4.15;
-        crystal.castShadow = true;
-        wrapper.add(crystal);
-        this.crystal = crystal;
-        this.crystalBaseY = 4.15;
-
-        const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.04, 8, 24), goldMat);
-        ring1.position.y = 4.12;
-        ring1.rotation.x = Math.PI / 3;
-        wrapper.add(ring1);
-
-        const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.035, 8, 24), goldMat);
-        ring2.position.y = 4.12;
-        ring2.rotation.y = Math.PI / 3;
-        ring2.rotation.x = -Math.PI / 4;
-        wrapper.add(ring2);
-      } else if (this.type === 'fire') {
-        tintModel(glb, 0xffa27a, 0x7f1d1d, 0.14); // warm scorched stone
-        const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.75, roughness: 0.35 });
-        const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.34, 0.32, 8), ironMat);
-        bowl.position.y = 1.72;
-        bowl.castShadow = true;
-        wrapper.add(bowl);
-
-        const magma = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.48, 0.48, 0.08, 8),
-          new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.9 })
-        );
-        magma.position.y = 1.86;
-        wrapper.add(magma);
-
-        // Animated rising glowing fire particles (real dynamic fire!)
-        this.fireParticles = [];
-        const fireColors = [0xfef08a, 0xfacc15, 0xf97316, 0xef4444];
-        for (let i = 0; i < 16; i++) {
-          const pMat = new THREE.MeshBasicMaterial({
-            color: fireColors[i % fireColors.length],
-            transparent: true,
-            opacity: 0.9,
-          });
-          const p = new THREE.Mesh(new THREE.DodecahedronGeometry(0.18, 0), pMat);
-          const phase = i / 16;
-          p.userData = {
-            phase,
-            speed: 0.9 + Math.random() * 0.5,
-            ox: (Math.random() - 0.5) * 0.42,
-            oz: (Math.random() - 0.5) * 0.42,
-          };
-          p.position.set(p.userData.ox, 1.9 + phase * 1.1, p.userData.oz);
-          wrapper.add(p);
-          this.fireParticles.push(p);
-        }
-      } else if (this.type === 'lightning') {
-        tintModel(glb, 0xfff1a0, 0x854d0e, 0.12); // sun-bleached golden stone
-        const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.75, roughness: 0.35 });
-        const copperMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.82, roughness: 0.22 });
-
-        const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.22, 0.95, 10), ironMat);
-        spire.position.y = 1.98;
-        spire.castShadow = true;
-        wrapper.add(spire);
-
-        for (const cy of [1.8, 2.02, 2.24]) {
-          const coil = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.05, 8, 20), copperMat);
-          coil.rotation.x = Math.PI / 2;
-          coil.position.y = cy;
-          wrapper.add(coil);
-        }
-
-        // Sculpted 3D Lightning Bolt (⚡) via ExtrudeGeometry
-        const boltShape = new THREE.Shape();
-        boltShape.moveTo(0.08, 0.55);
-        boltShape.lineTo(-0.22, 0.05);
-        boltShape.lineTo(0.02, 0.05);
-        boltShape.lineTo(-0.14, -0.52);
-        boltShape.lineTo(0.24, 0.08);
-        boltShape.lineTo(0.0, 0.08);
-        boltShape.closePath();
-
-        const boltGeo = new THREE.ExtrudeGeometry(boltShape, { depth: 0.1, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 2 });
-        boltGeo.center();
-        const boltMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 0.95, metalness: 0.3, roughness: 0.2 });
-        const bolt = new THREE.Mesh(boltGeo, boltMat);
-        bolt.position.y = 2.85;
-        bolt.castShadow = true;
-        wrapper.add(bolt);
-        this.crystal = bolt;
-        this.crystalBaseY = 2.85;
-      } else if (this.type === 'ice') {
-        tintModel(glb, 0xbdeeff, 0x0e7490, 0.14); // frosted pale-blue stone
-        const iceMat = new THREE.MeshStandardMaterial({
-          color: 0xa5f3fc,
-          emissive: 0x06b6d4,
-          emissiveIntensity: 0.55,
-          roughness: 0.1,
-          metalness: 0.2,
-          transparent: true,
-          opacity: 0.92,
-        });
-        // Sculpted 3D 6-pointed Frost Snowflake (❄️) lifted cleanly above tower roof
-        const frostGroup = new THREE.Group();
-        frostGroup.position.y = 4.15;
-        frostGroup.scale.set(1.2, 1.2, 1.2);
-        for (let i = 0; i < 3; i++) {
-          const arm = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.09, 0.09), iceMat);
-          arm.rotation.z = (i * Math.PI) / 3;
-          frostGroup.add(arm);
-
-          for (const dir of [-1, 1]) {
-            const branch = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.06, 0.06), iceMat);
-            const a = (i * Math.PI) / 3;
-            branch.position.set(Math.cos(a) * dir * 0.28, Math.sin(a) * dir * 0.28, 0);
-            branch.rotation.z = a + Math.PI / 4;
-            frostGroup.add(branch);
-          }
-        }
-        const centerGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.16), iceMat);
-        frostGroup.add(centerGem);
-
-        wrapper.add(frostGroup);
-        this.crystal = frostGroup;
-        this.crystalBaseY = 4.15;
-      } else if (this.type === 'cannon') {
-        tintModel(glb, 0x8b96a5, 0x000000, 0); // dark gunmetal, apart from the red fire tower
-      }
-
-      return wrapper;
-    }
-
-    const group = new THREE.Group();
-    const stoneMat = new THREE.MeshStandardMaterial({ map: towerStoneTex.map, bumpMap: towerStoneTex.bumpMap, bumpScale: 0.1, color: 0x94a3b8, roughness: 0.82 });
-    const darkStoneMat = new THREE.MeshStandardMaterial({ map: towerStoneTex.map, bumpMap: towerStoneTex.bumpMap, bumpScale: 0.12, color: 0x475569, roughness: 0.88 });
-    const woodMat = new THREE.MeshStandardMaterial({ map: towerWoodTex, roughness: 0.85 });
+    const wrapper = new THREE.Group();
+    // Clean stylized medieval palette matching KayKit's crisp flat-shaded look
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.78, flatShading: true });
+    const lightStoneMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.75, flatShading: true });
+    const darkStoneMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85, flatShading: true });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x854d27, roughness: 0.82, flatShading: true });
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.72, roughness: 0.32 });
     const goldMat = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.78, roughness: 0.22 });
-    const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.35 });
 
     if (this.type === 'arrow') {
-      // Square stone base + timber watchtower + tiled roof + wooden crossbow
-      const base = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.55, 1.15), stoneMat);
-      base.position.y = 0.28;
-      base.castShadow = true;
-      group.add(base);
+      // 1. Original KayKit Open-Top Stone Tower + Rotating Wooden Crossbow
+      const glb = cloneModel('tower_arrow', 1.28);
+      if (glb) {
+        tintModel(glb, 0xf5e6c4, 0x000000, 0);
+        glb.position.y = 0.04;
+        wrapper.add(glb);
+      }
+      const turret = new THREE.Group();
+      turret.position.y = 1.98;
+      turret.scale.set(1.22, 1.22, 1.22);
+      const stock = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.88), woodMat);
+      stock.position.set(0, 0.06, 0.15);
+      turret.add(stock);
+      for (const side of [-1, 1]) {
+        const limb = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.08, 0.1), woodMat);
+        limb.position.set(side * 0.24, 0.08, 0.45);
+        limb.rotation.y = side * -0.35;
+        turret.add(limb);
+      }
+      const string = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.025, 0.025), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+      string.position.set(0, 0.08, 0.26);
+      turret.add(string);
+      const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.22, 4), goldMat);
+      arrow.rotation.x = Math.PI / 2;
+      arrow.position.set(0, 0.12, 0.68);
+      turret.add(arrow);
+      this.loadedArrow = arrow;
+      wrapper.add(turret);
+      this.turret = turret;
+    } else if (this.type === 'magic') {
+      // 2. Square Tapered Arcane Obelisk Tower (4-sided rotated 45° + Flying Buttresses)
+      const arcaneStone = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.8, flatShading: true });
+      const purpleRoofMat = new THREE.MeshStandardMaterial({ color: 0x7e22ce, roughness: 0.55, flatShading: true });
+      const runeGlowMat = new THREE.MeshStandardMaterial({ color: 0xe879f9, emissive: 0xa855f7, emissiveIntensity: 0.85, roughness: 0.15 });
 
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.14, 1.05), woodMat);
-      deck.position.y = 0.62;
-      group.add(deck);
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.28, 1.42), darkStoneMat);
+      plinth.position.y = 0.14;
+      plinth.castShadow = true;
+      wrapper.add(plinth);
 
-      for (const [px, pz] of [[-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, 0.4]]) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.85, 6), woodMat);
-        post.position.set(px, 1.08, pz);
-        post.castShadow = true;
-        group.add(post);
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.72, 1.2, 4), arcaneStone);
+      body.position.y = 0.88;
+      body.rotation.y = Math.PI / 4;
+      body.castShadow = true;
+      wrapper.add(body);
+
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2;
+        const win = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.45, 0.14), runeGlowMat);
+        win.position.set(Math.sin(a) * 0.45, 0.85, Math.cos(a) * 0.45);
+        win.rotation.y = a;
+        wrapper.add(win);
       }
 
-      const roof = new THREE.Mesh(
-        new THREE.ConeGeometry(0.88, 0.65, 4),
-        new THREE.MeshStandardMaterial({ map: towerRoofTex.map, bumpMap: towerRoofTex.bumpMap, bumpScale: 0.1, roughness: 0.65 })
-      );
-      roof.position.y = 1.8;
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2 + Math.PI / 4;
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.05, 0.16), lightStoneMat);
+        pillar.position.set(Math.cos(a) * 0.68, 0.72, Math.sin(a) * 0.68);
+        pillar.castShadow = true;
+        wrapper.add(pillar);
+      }
+
+      const collar = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.16, 0.95), goldMat);
+      collar.position.y = 1.52;
+      wrapper.add(collar);
+
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.82, 0.92, 4), purpleRoofMat);
+      roof.position.y = 2.06;
       roof.rotation.y = Math.PI / 4;
       roof.castShadow = true;
-      group.add(roof);
+      wrapper.add(roof);
 
-      const bow = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 0.12), goldMat);
-      bow.position.set(0, 0.82, 0.32);
-      group.add(bow);
-    } else if (this.type === 'magic') {
-      // Arcane stone spire + 3 buttress pillars + floating crystal + twin rune rings
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.72, 0.95, 6), darkStoneMat);
-      base.position.y = 0.48;
-      base.castShadow = true;
-      group.add(base);
-
-      for (let i = 0; i < 3; i++) {
-        const a = (i * Math.PI * 2) / 3;
-        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.9, 0.16), stoneMat);
-        pillar.position.set(Math.cos(a) * 0.46, 0.75, Math.sin(a) * 0.46);
-        pillar.rotation.z = Math.cos(a) * 0.15;
-        pillar.rotation.x = -Math.sin(a) * 0.15;
-        pillar.castShadow = true;
-        group.add(pillar);
-      }
-
-      const crystal = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.36),
-        new THREE.MeshStandardMaterial({ color: 0xc084fc, emissive: 0x7e22ce, emissiveIntensity: 0.55, roughness: 0.12, metalness: 0.2 })
-      );
-      crystal.position.y = 1.55;
+      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.28), runeGlowMat);
+      crystal.position.y = 3.05;
       crystal.castShadow = true;
-      group.add(crystal);
+      wrapper.add(crystal);
       this.crystal = crystal;
+      this.crystalBaseY = 3.05;
 
-      const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.035, 8, 24), goldMat);
-      ring1.position.y = 1.52;
+      const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.038, 8, 24), goldMat);
+      ring1.position.y = 3.05;
       ring1.rotation.x = Math.PI / 3;
-      group.add(ring1);
-      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.03, 8, 24), goldMat);
-      ring2.position.y = 1.52;
+      wrapper.add(ring1);
+      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.032, 8, 24), goldMat);
+      ring2.position.y = 3.05;
       ring2.rotation.y = Math.PI / 3;
       ring2.rotation.x = -Math.PI / 4;
-      group.add(ring2);
+      wrapper.add(ring2);
+      this.magicRings = [ring1, ring2];
     } else if (this.type === 'ice') {
-      // Snow-rimmed stone base + central glacier obelisk + 5 ice shards
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.74, 0.72, 8), stoneMat);
-      base.position.y = 0.36;
-      base.castShadow = true;
-      group.add(base);
-
-      const snowRim = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.62, 0.6, 0.16, 8),
-        new THREE.MeshStandardMaterial({ color: 0xf0f9ff, roughness: 0.6 })
-      );
-      snowRim.position.y = 0.76;
-      group.add(snowRim);
-
+      // 3. Stepped Hexagonal Frost Bastion (6-sided wide lower tier + narrow upper tier)
+      const frostStone = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8, flatShading: true });
+      const snowMat = new THREE.MeshStandardMaterial({ color: 0xf0f9ff, roughness: 0.68, flatShading: true });
       const iceMat = new THREE.MeshStandardMaterial({
         color: 0x67e8f9,
-        emissive: 0x0891b2,
-        emissiveIntensity: 0.28,
-        roughness: 0.08,
-        metalness: 0.15,
+        emissive: 0x06b6d4,
+        emissiveIntensity: 0.55,
+        roughness: 0.1,
+        metalness: 0.2,
         transparent: true,
         opacity: 0.9,
       });
-      const obelisk = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.15, 6), iceMat);
-      obelisk.position.y = 1.38;
-      obelisk.castShadow = true;
-      group.add(obelisk);
 
-      for (let i = 0; i < 5; i++) {
-        const a = (i * Math.PI * 2) / 5;
-        const shard = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.62, 5), iceMat);
-        shard.position.set(Math.cos(a) * 0.34, 1.06, Math.sin(a) * 0.34);
-        shard.rotation.z = -Math.cos(a) * 0.42;
-        shard.rotation.x = Math.sin(a) * 0.42;
-        group.add(shard);
+      const lowerTier = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.9, 0.62, 6), frostStone);
+      lowerTier.position.y = 0.31;
+      lowerTier.castShadow = true;
+      wrapper.add(lowerTier);
+
+      const snowMid = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.78, 0.14, 6), snowMat);
+      snowMid.position.y = 0.68;
+      wrapper.add(snowMid);
+
+      const upperTier = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.62, 0.7, 6), lightStoneMat);
+      upperTier.position.y = 1.08;
+      upperTier.castShadow = true;
+      wrapper.add(upperTier);
+
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3;
+        const win = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.36, 0.12), iceMat);
+        win.position.set(Math.sin(a) * 0.54, 1.08, Math.cos(a) * 0.54);
+        win.rotation.y = a;
+        wrapper.add(win);
       }
-    } else if (this.type === 'fire') {
-      // Basalt furnace + glowing magma core + iron brazier + twin flame
-      const furnace = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.72, 0.85, 8), darkStoneMat);
-      furnace.position.y = 0.42;
-      furnace.castShadow = true;
-      group.add(furnace);
 
-      const magma = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.56, 0.56, 0.18, 8),
-        new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.7 })
-      );
-      magma.position.y = 0.52;
-      group.add(magma);
+      const snowRim = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.56, 0.18, 6), snowMat);
+      snowRim.position.y = 1.5;
+      snowRim.castShadow = true;
+      wrapper.add(snowRim);
 
-      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.36, 0.3, 8), ironMat);
-      bowl.position.y = 1.0;
-      group.add(bowl);
-
-      const outerFlame = new THREE.Mesh(
-        new THREE.ConeGeometry(0.36, 0.82, 7),
-        new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.65 })
-      );
-      outerFlame.position.y = 1.48;
-      group.add(outerFlame);
-
-      const innerFlame = new THREE.Mesh(
-        new THREE.ConeGeometry(0.2, 0.52, 7),
-        new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 0.8 })
-      );
-      innerFlame.position.y = 1.42;
-      group.add(innerFlame);
-      this.crystal = outerFlame;
-    } else if (this.type === 'lightning') {
-      // Stepped stone pedestal + copper Tesla coils + glowing plasma orb
-      const base = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.5, 1.12), darkStoneMat);
-      base.position.y = 0.25;
-      base.castShadow = true;
-      group.add(base);
-
-      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.24, 1.15, 10), ironMat);
-      spire.position.y = 1.05;
+      const spire = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.95, 6), iceMat);
+      spire.position.y = 2.05;
       spire.castShadow = true;
-      group.add(spire);
+      wrapper.add(spire);
 
-      const copperMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.8, roughness: 0.25 });
-      for (const cy of [0.85, 1.1, 1.35]) {
-        const coil = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.055, 8, 18), copperMat);
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2 + Math.PI / 4;
+        const shard = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.6, 5), iceMat);
+        shard.position.set(Math.cos(a) * 0.36, 1.82, Math.sin(a) * 0.36);
+        shard.rotation.z = -Math.cos(a) * 0.38;
+        shard.rotation.x = Math.sin(a) * 0.38;
+        wrapper.add(shard);
+      }
+
+      const frostGroup = new THREE.Group();
+      frostGroup.position.y = 3.0;
+      frostGroup.scale.set(1.15, 1.15, 1.15);
+      for (let i = 0; i < 3; i++) {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.09, 0.09), iceMat);
+        arm.rotation.z = (i * Math.PI) / 3;
+        frostGroup.add(arm);
+        for (const dir of [-1, 1]) {
+          const branch = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.06, 0.06), iceMat);
+          const a = (i * Math.PI) / 3;
+          branch.position.set(Math.cos(a) * dir * 0.28, Math.sin(a) * dir * 0.28, 0);
+          branch.rotation.z = a + Math.PI / 4;
+          frostGroup.add(branch);
+        }
+      }
+      frostGroup.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.16), iceMat));
+      wrapper.add(frostGroup);
+      this.crystal = frostGroup;
+      this.crystalBaseY = 3.0;
+    } else if (this.type === 'fire') {
+      // 4. Tapered Round Brick Kiln / Blast Furnace (16-sided smooth kiln + stone chimney ribs)
+      const kilnMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.82, flatShading: true });
+      const trimStone = new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.8, flatShading: true });
+      const magmaMat = new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.95 });
+
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.94, 0.26, 16), trimStone);
+      plinth.position.y = 0.13;
+      plinth.castShadow = true;
+      wrapper.add(plinth);
+
+      const kilnBody = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.82, 1.18, 16), kilnMat);
+      kilnBody.position.y = 0.84;
+      kilnBody.castShadow = true;
+      wrapper.add(kilnBody);
+
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.52, 0.16, 16), ironMat);
+      collar.position.y = 1.48;
+      wrapper.add(collar);
+
+      // 3 protruding stone furnace ducts around the round kiln
+      for (let i = 0; i < 3; i++) {
+        const a = (i * Math.PI * 2) / 3;
+        const duct = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.55, 0.28), trimStone);
+        duct.position.set(Math.sin(a) * 0.62, 0.52, Math.cos(a) * 0.62);
+        duct.rotation.y = a;
+        duct.castShadow = true;
+        wrapper.add(duct);
+
+        const glow = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.32, 0.08), magmaMat);
+        glow.position.set(Math.sin(a) * 0.74, 0.48, Math.cos(a) * 0.74);
+        glow.rotation.y = a;
+        wrapper.add(glow);
+      }
+
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.36, 0.32, 12), ironMat);
+      bowl.position.y = 1.7;
+      bowl.castShadow = true;
+      wrapper.add(bowl);
+
+      const magmaPool = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.08, 12), magmaMat);
+      magmaPool.position.y = 1.84;
+      wrapper.add(magmaPool);
+
+      this.fireParticles = [];
+      const fireColors = [0xfef08a, 0xfacc15, 0xf97316, 0xef4444];
+      for (let i = 0; i < 16; i++) {
+        const pMat = new THREE.MeshBasicMaterial({ color: fireColors[i % fireColors.length], transparent: true, opacity: 0.9 });
+        const p = new THREE.Mesh(new THREE.DodecahedronGeometry(0.18, 0), pMat);
+        const phase = i / 16;
+        p.userData = { phase, speed: 0.9 + Math.random() * 0.5, ox: (Math.random() - 0.5) * 0.4, oz: (Math.random() - 0.5) * 0.4, baseY: 1.9 };
+        p.position.set(p.userData.ox, 1.9 + phase * 1.15, p.userData.oz);
+        wrapper.add(p);
+        this.fireParticles.push(p);
+      }
+    } else if (this.type === 'lightning') {
+      // 5. Stepped Copper & Iron Tesla Spire with Floating Lightning Bolt
+      const copperMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.82, roughness: 0.22 });
+      const step1 = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.9, 0.32, 8), darkStoneMat);
+      step1.position.y = 0.16;
+      step1.castShadow = true;
+      wrapper.add(step1);
+
+      const step2 = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.7, 0.42, 8), copperMat);
+      step2.position.y = 0.52;
+      step2.castShadow = true;
+      wrapper.add(step2);
+
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.24, 1.45, 10), ironMat);
+      spire.position.y = 1.45;
+      spire.castShadow = true;
+      wrapper.add(spire);
+
+      for (const [cy, r] of [[1.15, 0.46], [1.45, 0.38], [1.75, 0.3], [2.02, 0.22]]) {
+        const coil = new THREE.Mesh(new THREE.TorusGeometry(r, 0.052, 8, 22), copperMat);
         coil.rotation.x = Math.PI / 2;
         coil.position.y = cy;
-        group.add(coil);
+        wrapper.add(coil);
       }
 
-      const orb = new THREE.Mesh(
-        new THREE.SphereGeometry(0.26, 14, 14),
-        new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 0.85 })
-      );
-      orb.position.y = 1.75;
-      group.add(orb);
-      this.crystal = orb;
+      const boltShape = new THREE.Shape();
+      boltShape.moveTo(0.08, 0.55);
+      boltShape.lineTo(-0.22, 0.05);
+      boltShape.lineTo(0.02, 0.05);
+      boltShape.lineTo(-0.14, -0.52);
+      boltShape.lineTo(0.24, 0.08);
+      boltShape.lineTo(0.0, 0.08);
+      boltShape.closePath();
+
+      const boltGeo = new THREE.ExtrudeGeometry(boltShape, { depth: 0.1, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 2 });
+      boltGeo.center();
+      const boltMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 0.95, metalness: 0.3, roughness: 0.2 });
+      const bolt = new THREE.Mesh(boltGeo, boltMat);
+      bolt.position.y = 2.75;
+      bolt.castShadow = true;
+      wrapper.add(bolt);
+      this.crystal = bolt;
+      this.crystalBaseY = 2.75;
     } else {
-      // Heavy stone bunker + wooden gun carriage with wheels + cast-iron cannon barrel
-      const bunker = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.78, 0.72, 8), darkStoneMat);
-      bunker.position.y = 0.36;
-      bunker.castShadow = true;
-      group.add(bunker);
-
-      const platform = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.14, 8), stoneMat);
-      platform.position.y = 0.78;
-      group.add(platform);
-
-      for (const wx of [-0.36, 0.36]) {
-        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.1, 12), woodMat);
-        wheel.rotation.z = Math.PI / 2;
-        wheel.position.set(wx, 1.0, 0);
-        wheel.castShadow = true;
-        group.add(wheel);
+      // 6. Original KayKit Catapult Siege Tower
+      const glb = cloneModel('tower_cannon', 1.28);
+      if (glb) {
+        tintModel(glb, 0x8b96a5, 0x000000, 0);
+        glb.position.y = 0.04;
+        wrapper.add(glb);
       }
-
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, 0.96, 14), ironMat);
-      barrel.position.set(0, 1.15, 0.18);
-      barrel.rotation.x = Math.PI / 2.8;
-      barrel.castShadow = true;
-      group.add(barrel);
-
-      const muzzle = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.05, 8, 16), goldMat);
-      muzzle.position.set(0, 1.36, 0.58);
-      muzzle.rotation.x = Math.PI / 2.8;
-      group.add(muzzle);
     }
 
-    return group;
+    return wrapper;
   }
 
   animateVisuals(dt) {
-    if (this.crystal) {
-      this.crystal.rotation.y += dt * 2.2;
-      const baseY = this.crystalBaseY || 1.35;
-      this.crystal.position.y = baseY + Math.sin(performance.now() * 0.004) * 0.1;
+    if (this.atkAnim > 0) this.atkAnim = Math.max(0, this.atkAnim - dt * 1.45);
+    const a = this.atkAnim || 0;
+    const arc = Math.sin(a * Math.PI); // smooth 0 -> 1 -> 0 over ~0.68s
+
+    if (this.type === 'arrow' && this.turret) {
+      // Clear crossbow kickback & reload cycle visible from gameplay camera
+      this.turret.position.y = 1.98 + arc * 0.14;
+      this.turret.rotation.x = -arc * 0.25;
+      const sc = 1.22 * (1 + arc * 0.22);
+      this.turret.scale.set(sc, sc, sc);
+      if (this.loadedArrow) this.loadedArrow.visible = a < 0.45;
+    } else if (this.type === 'magic') {
+      // Crystal surges high upward (+0.9) & expands 1.6x; twin rune rings expand wide
+      if (this.crystal) {
+        this.crystal.rotation.y += dt * (2.2 + arc * 14);
+        this.crystal.position.y = (this.crystalBaseY || 3.05) + Math.sin(performance.now() * 0.004) * 0.1 + arc * 0.9;
+        const sc = 1 + arc * 0.65;
+        this.crystal.scale.set(sc, sc, sc);
+      }
+      if (this.magicRings) {
+        this.magicRings[0].rotation.z += dt * (1.2 + arc * 10);
+        this.magicRings[1].rotation.z -= dt * (1.5 + arc * 12);
+        const rsc = 1 + arc * 0.5;
+        this.magicRings[0].scale.set(rsc, rsc, rsc);
+        this.magicRings[1].scale.set(rsc, rsc, rsc);
+        this.magicRings[0].position.y = 3.05 + arc * 0.55;
+        this.magicRings[1].position.y = 3.05 + arc * 0.55;
+      }
+    } else if (this.type === 'ice') {
+      // Frost snowflake pulses to 2.0x size & rises slightly
+      if (this.crystal) {
+        this.crystal.rotation.y += dt * (2.0 + arc * 12);
+        this.crystal.position.y = (this.crystalBaseY || 3.0) + Math.sin(performance.now() * 0.004) * 0.1 + arc * 0.45;
+        const sc = 1.15 * (1 + arc * 0.85);
+        this.crystal.scale.set(sc, sc, sc);
+      }
+    } else if (this.type === 'lightning') {
+      // Lightning bolt leaps high (+0.75) & flashes to 2.0x size
+      if (this.crystal) {
+        this.crystal.rotation.y += dt * (2.4 + arc * 16);
+        this.crystal.position.y = (this.crystalBaseY || 2.75) + Math.sin(performance.now() * 0.004) * 0.1 + arc * 0.75;
+        const sc = 1 + arc * 0.95;
+        this.crystal.scale.set(sc, sc, sc);
+      }
+    } else if (this.type === 'cannon') {
+      // Heavy catapult tower pitches prominently forward & jumps slightly
+      this.mesh.rotation.x = arc * 0.28;
+      if (this.landed) this.mesh.position.y = 0.2 + arc * 0.22;
     }
+
     if (this.fireParticles) {
+      const boost = this.type === 'fire' ? 1 + arc * 2.2 : 1;
       for (const p of this.fireParticles) {
-        p.userData.phase = (p.userData.phase + dt * p.userData.speed) % 1;
+        p.userData.phase = (p.userData.phase + dt * p.userData.speed * boost) % 1;
         const t = p.userData.phase;
-        p.position.y = 1.88 + t * 1.15;
-        p.position.x = p.userData.ox * (1 - t * 0.6) + Math.sin(t * 8 + p.userData.ox * 10) * 0.06;
-        p.position.z = p.userData.oz * (1 - t * 0.6);
-        const s = Math.max(0.1, (1 - t) * 1.25);
-        p.scale.set(s, s * 1.3, s);
+        const baseY = p.userData.baseY || 1.88;
+        p.position.y = baseY + t * (1.15 + arc * 1.45);
+        p.position.x = p.userData.ox * (1 - t * 0.5) + Math.sin(t * 8 + p.userData.ox * 10) * 0.08;
+        p.position.z = p.userData.oz * (1 - t * 0.5);
+        const s = Math.max(0.1, (1 - t) * (1.25 + arc * 0.85));
+        p.scale.set(s, s * 1.4, s);
         p.material.opacity = (1 - t) * 0.95;
       }
     }
   }
 
   update(dt, enemies, projectiles, scene) {
-    this.animateVisuals(dt);
     this.updateExtras(dt);
+    if (this.broken) {
+      this.smokeT -= dt;
+      if (this.smokeT <= 0) {
+        this.smokeT = 0.25;
+        _sparkPos.copy(this.position);
+        _sparkPos.y += 1.5;
+        fx.burst(_sparkPos, { count: 1, color: 0x64748b, speed: 0.7, size: 0.18, life: 0.7, gravity: -1.8, up: 1, glow: false });
+      }
+      return;
+    }
+    this.animateVisuals(dt);
 
     this.cooldownTimer -= dt;
     if (this.cooldownTimer > 0) return;
@@ -806,7 +803,7 @@ export class Tower {
       }
       this.cooldownTimer = this.config.cooldown;
       sound.playShoot(this.type);
-      this.recoil = 1;
+      this.atkAnim = 1;
       const startPos = this.position.clone().add(new THREE.Vector3(0, 1.4, 0));
       fx.burst(startPos, { count: 3, color: this.config.projColor, speed: 2, size: 0.1, life: 0.25, gravity: 0 });
       projectiles.push(new Projectile(startPos, target, this.type, this.config, scene));
@@ -1018,20 +1015,19 @@ export class Enemy {
     this.slowTimer = 0;
     this.slowFactor = 1;
     this.rallyT = 0;
+    this.towerAtkT = 0.8;
     this.dead = false;
     this.reachedEnd = false;
 
     this.mesh = new THREE.Group();
     const modelKind = ENEMY_MODEL_KIND[kind] || kind;
-    const glbEnemy = cloneModel(`enemy_${modelKind}`, (modelKind === 'boss' ? (kind === 'boss' ? 0.85 : 0.68) : modelKind === 'tank' ? 0.72 : modelKind === 'runner' ? 0.58 : 0.65) * ENEMY_SCALE);
+    const scaleMult = kind === 'boss' ? 0.85 : (kind === 'tank' || kind === 'molten') ? 0.72 : kind === 'healer' ? 0.68 : (kind === 'runner' || kind === 'rally') ? 0.6 : 0.65;
+    const glbEnemy = cloneModel(`enemy_${modelKind}`, scaleMult * ENEMY_SCALE);
     if (glbEnemy) {
       if (kind === 'runner') tintSkeletonOutfit(glbEnemy, 0x4ade80, 0x15803d, 0.18);
       else if (kind === 'tank') tintSkeletonOutfit(glbEnemy, 0xfbbf24, 0x92400e, 0.15);
       else if (kind === 'boss') tintSkeletonOutfit(glbEnemy, 0xf43f5e, 0x881337, 0.35);
-      else if (kind === 'healer') tintSkeletonOutfit(glbEnemy, 0x34d399, 0x065f46, 0.3);
-      else if (kind === 'rally') tintSkeletonOutfit(glbEnemy, 0xa78bfa, 0x4c1d95, 0.25);
-      else if (kind === 'molten') tintSkeletonOutfit(glbEnemy, 0xfb923c, 0x7c2d12, 0.3);
-      equipSkeletonWeapons(glbEnemy, modelKind);
+      equipSkeletonWeapons(glbEnemy, kind);
       glbEnemy.position.y = 0.05;
       this.modelMesh = glbEnemy;
       this.mixer = createModelMixer(`enemy_${modelKind}`, glbEnemy, modelKind === 'runner' ? ['Running_A', 'Walking_A', 'Idle'] : ['Walking_A', 'Running_A', 'Idle']);
@@ -1326,12 +1322,45 @@ export class Enemy {
     disposeObject(this.mesh);
   }
 
-  update(dt, enemies) {
+  attackTowerTick(dt, towers) {
+    const cfg =
+      this.kind === 'boss'   ? { range: 5.2, cd: 1.8, dmg: 40, color: 0xf43f5e } :
+      this.kind === 'molten' ? { range: 2.6, cd: 1.6, dmg: 30, color: 0xf97316 } :
+      this.kind === 'tank'   ? { range: 2.6, cd: 1.6, dmg: 25, color: 0xfbbf24 } : null;
+    if (!cfg || !towers || towers.length === 0) return;
+
+    this.towerAtkT -= dt;
+    if (this.towerAtkT > 0) return;
+
+    let target = null;
+    let bestD2 = cfg.range * cfg.range;
+    for (const t of towers) {
+      if (t.broken) continue;
+      const d2 = t.position.distanceToSquared(this.mesh.position);
+      if (d2 <= bestD2) {
+        bestD2 = d2;
+        target = t;
+      }
+    }
+    if (!target) return;
+
+    this.towerAtkT = cfg.cd;
+    _boltFrom.copy(this.mesh.position);
+    _boltFrom.y += 1.0;
+    _sparkPos.copy(target.position);
+    _sparkPos.y += 1.2;
+    fx.bolt(_boltFrom, _sparkPos, cfg.color, 0.2);
+    fx.burst(_sparkPos, { count: 6, color: cfg.color, speed: 2.5, size: 0.12, life: 0.35, gravity: 4 });
+    target.takeDamage(cfg.dmg);
+  }
+
+  update(dt, enemies, towers) {
     if (this.dead) return;
     this.updateTint(dt);
     if (this.immuneT > 0) this.immuneT -= dt;
     if (this.rallyT > 0) this.rallyT -= dt;
     if ((this.kind === 'healer' || this.kind === 'rally') && enemies) this.auraTick(dt, enemies);
+    this.attackTowerTick(dt, towers);
     if (this.kind === 'boss' && this.marker) {
       this.markerT += dt;
       this.marker.scale.setScalar(this.markerBase * (1 + 0.08 * Math.sin(this.markerT * 5)));
