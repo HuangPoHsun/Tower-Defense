@@ -55,5 +55,6 @@ python3 -m http.server 8080
   - [KayKit Character Pack: Skeletons](https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0)
 - 音效：以 Web Audio API 即時合成為基礎，並疊上錄音音效，詳見 [assets/audio/sfx/LICENSE.txt](assets/audio/sfx/LICENSE.txt)：
   - [Kenney](https://www.kenney.nl) Impact / Interface / RPG Audio（CC0）。
-  - 火焰、冰、雷電、魔法、砲轟、號角由 [MMAudio](https://github.com/hkchengrex/MMAudio) 生成（模型權重為 **CC BY-NC 4.0，僅限非商業使用**，需標示來源）；若專案將來商用，請先替換這六個檔案，缺檔時遊戲會自動改用合成音。
+  - 火焰、冰、雷電、魔法、砲轟由 [MMAudio](https://github.com/hkchengrex/MMAudio) 生成（模型權重為 **CC BY-NC 4.0，僅限非商業使用**，需標示來源）；若專案將來商用，請先替換這五個檔案，缺檔時遊戲會自動改用合成音。
+  - 開戰號角（衝鋒軍號）為程式合成，傳統軍號曲為公眾領域，無第三方素材。
 - 背景音樂與勝利／失敗短曲放在 `assets/audio/`（由作者以 Suno 與 Gemini 生成，授權請自行確認後再公開散布）。

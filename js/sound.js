@@ -5,7 +5,9 @@ const KEY = 'td-audio-v1';
 const MUSIC = { main: 'assets/audio/bgm_main.mp3', boss: 'assets/audio/bgm_boss.mp3' };
 const SAMPLE_DIR = 'assets/audio/sfx/';
 const SAMPLES = { thud: 3, boom: 3, pop: 3, clink: 3, bell: 2, confirm: 3, pluck: 2, select: 1, coins: 2, slice: 2,
-  fire: 1, ice: 1, zap: 1, magic: 1, cannon: 1, horn: 1, hit: 1 }; // Kenney (CC0) and MMAudio-generated (CC-BY-NC 4.0) recordings, see sfx/LICENSE.txt
+  fire: 1, ice: 1, zap: 1, magic: 1, cannon: 1, horn: 1, hit: 1 }; // Kenney (CC0), MMAudio-generated (CC-BY-NC 4.0) and synthesized recordings, see sfx/LICENSE.txt
+// Bump a sample's number after replacing its file: /assets/* is cached for a week on Cloudflare.
+const SAMPLE_VER = { horn: 2 };
 const JINGLES = { win: 'assets/audio/jingle_win.mp3', lose: 'assets/audio/jingle_lose.mp3' }; // optional end-of-game stingers
 const CROSSFADE = 1.6; // seconds of overlap when the loop restarts, hides the MP3 loop gap
 
@@ -248,7 +250,8 @@ class SoundManager {
     for (const [name, n] of Object.entries(SAMPLES)) {
       this.samples[name] = [];
       for (let i = 0; i < n; i++) {
-        this.fetchSample(name, `${SAMPLE_DIR}${name}${i}.mp3`);
+        const v = SAMPLE_VER[name] ? `?v=${SAMPLE_VER[name]}` : '';
+        this.fetchSample(name, `${SAMPLE_DIR}${name}${i}.mp3${v}`);
       }
     }
     for (const [name, url] of Object.entries(JINGLES)) {
