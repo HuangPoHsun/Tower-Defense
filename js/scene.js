@@ -182,8 +182,12 @@ export function createScene(container) {
     // Scale camera distance tightly so the 10x10 board fills the viewport between the slim top/bottom bars
     // On short landscape screens the HUD bars eat a big share of the height, so pull back a little.
     const shortPad = window.innerHeight < 480 ? 1.22 : 1;
-    // Portrait is width-limited: the lower camera brings the board edges closer, so back off a little more.
-    const scale = (aspect < 1.15 ? (1.15 / Math.max(aspect, 0.55)) * 1.14 : 1.0) * shortPad;
+    // Fit the board plus its edge dressing (spawn arrow, side trees reach ~x=+-12).
+    // The old (1.15/aspect)*1.14 with a 0.55 clamp stopped scaling on narrow
+    // phones, so the board edges were cropped on iPhone portrait (aspect ~0.57).
+    // 1.5/aspect, floored at 1.0, keeps the whole board in frame down to aspect
+    // 0.4 while leaving wide-screen framing (scale 1.0) untouched.
+    const scale = Math.max(1.0, 1.5 / Math.max(aspect, 0.4)) * shortPad;
     // Lower, closer camera (~40 deg) so enemies show their faces/bodies instead of the tops of their heads.
     const baseY = 16 * scale;
     const baseZ = 19 * scale;
