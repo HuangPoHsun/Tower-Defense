@@ -126,8 +126,19 @@ export function createModelMixer(key, modelRoot, preferredClips = ['Walking_A', 
     if (clip) break;
   }
   if (!clip) clip = entry.animations[0];
-  if (clip) mixer.clipAction(clip).play();
+  if (clip) mixer.baseAction = mixer.clipAction(clip).play();
   return mixer;
+}
+
+// First clip of a cached model whose name matches one of `names` exactly, or null.
+export function findClip(key, names) {
+  const entry = cache[key];
+  if (!entry || !entry.animations) return null;
+  for (const name of names) {
+    const clip = entry.animations.find((a) => a.name === name);
+    if (clip) return clip;
+  }
+  return null;
 }
 
 export function tintModel(root, colorHex, emissiveHex = 0x000000, emissiveIntensity = 0) {
