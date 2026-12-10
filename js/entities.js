@@ -3,7 +3,7 @@ import { ACTIVE_PATHS, gridToWorld } from './scene.js';
 import { sound } from './sound.js';
 import { createStoneTextures, createWoodTexture, createRoofTileTextures } from './textures.js';
 import { fx } from './fx.js';
-import { cloneModel, cloneNormalizedTower, tintModel, tintSkeletonOutfit, createModelMixer, equipSkeletonWeapons, disposeObject } from './models.js';
+import { cloneModel, cloneNormalizedTower, tintModel, tintSkeletonOutfit, createModelMixer, findClip, equipSkeletonWeapons, disposeObject } from './models.js';
 
 const towerStoneTex = createStoneTextures('#8b939c');
 const towerWoodTex = createWoodTexture('#6b4423');
@@ -78,6 +78,74 @@ const ICE_TINT = new THREE.Color(0x7dd3fc);
 const WHITE = new THREE.Color(0xffffff);
 
 export const effects = [];
+
+// One-shot body animations. Kinds missing from a table (the skeletons have only walk/run/idle
+// clips) get a procedural fallback instead: a forward lunge to attack, a backward topple to die.
+const ACTION_CLIPS = {
+  molten: { attack: ['1H_Melee_Attack_Chop'] },
+  healer: { cast: ['Spellcast_Shoot'] },
+};
+const DEATH_CLIPS = ['Death_A'];
+const LUNGE_TIME = 0.45;
+const LUNGE_ANGLE = 0.4;
+const TOPPLE_TIME = 0.4;
+const CORPSE_HOLD = 0.45;
+const CORPSE_SINK = 0.5;
+const easeOutCubic = (p) => 1 - (1 - p) ** 3;
+
+// A defeated enemy's body: it is already out of the enemies list (gold paid, no longer
+// targetable), this only plays the death motion, rests, sinks into the ground and frees it.
+class EnemyCorpse {
+  constructor(enemy) {
+    this.e = enemy;
+    this.dead = false;
+    this.t = 0;
+    for (const o of [enemy.hpBg, enemy.hpFill, enemy.marker]) if (o) o.visible = false;
+    for (const t of enemy.tints || []) {
+      t.m.color.copy(t.c);
+      t.m.emissive.copy(t.e);
+      t.m.emissiveIntensity = t.i;
+    }
+    const clip = enemy.mixer && findClip(enemy.modelKey, DEATH_CLIPS);
+    if (clip) {
+      enemy.mixer.stopAllAction();
+      enemy.modelMesh.rotation.x = 0;
+      const a = enemy.mixer.clipAction(clip);
+      a.reset();
+      a.setLoop(THREE.LoopOnce, 1);
+      a.clampWhenFinished = true;
+      a.play();
+      this.fallT = clip.duration;
+      this.procedural = false;
+    } else {
+      this.fallT = TOPPLE_TIME;
+      this.procedural = true;
+      this.startX = enemy.modelMesh.rotation.x;
+    }
+    this.sinkStart = this.fallT + CORPSE_HOLD;
+    this.baseY = enemy.mesh.position.y;
+  }
+
+  update(dt) {
+    if (this.dead) return;
+    const e = this.e;
+    this.t += dt;
+    if (this.procedural) {
+      const p = Math.min(1, this.t / this.fallT);
+      e.modelMesh.rotation.x = this.startX + (-Math.PI / 2 - this.startX) * easeOutCubic(p);
+    } else {
+      e.mixer.update(dt);
+    }
+    if (this.t > this.sinkStart) {
+      const k = Math.min(1, (this.t - this.sinkStart) / CORPSE_SINK);
+      e.mesh.position.y = this.baseY - 0.8 * k;
+      if (k >= 1) {
+        this.dead = true;
+        e.dispose();
+      }
+    }
+  }
+}
 
 export class HitEffect {
   constructor(position, color, radius, scene, duration = 0.55) {
@@ -1032,6 +1100,10 @@ export class Enemy {
       equipSkeletonWeapons(glbEnemy, kind);
       glbEnemy.position.y = 0.05;
       this.modelMesh = glbEnemy;
+      // Yaw first, then pitch, so lunges and topples tilt along the enemy's own facing.
+      glbEnemy.rotation.order = 'YXZ';
+      this.modelKey = `enemy_${modelKind}`;
+      this.actionT = 0;
       this.mixer = createModelMixer(`enemy_${modelKind}`, glbEnemy, modelKind === 'runner' ? ['Running_A', 'Walking_A', 'Idle'] : ['Walking_A', 'Running_A', 'Idle']);
       this.mesh.add(glbEnemy);
       const barWidth = (kind === 'boss' ? 1.4 : 1.0) * 1.2;
@@ -1044,6 +1116,7 @@ export class Enemy {
       hpBg.position.y = barY;
       hpBg.rotation.x = -Math.PI / 4;
       this.mesh.add(hpBg);
+      this.hpBg = hpBg;
 
       this.hpFill = new THREE.Mesh(
         new THREE.PlaneGeometry(barWidth - 0.04, 0.1),
@@ -1259,8 +1332,52 @@ export class Enemy {
       sound.playEnemyDefeat();
       this.flushDmgText();
       this.deathFx();
-      this.dispose();
+      if (this.modelMesh) effects.push(new EnemyCorpse(this));
+      else this.dispose();
     }
+  }
+
+  // Play a one-shot clip ('attack' / 'cast'), or a forward lunge when the model has none.
+  // `facePos`, if given, turns the enemy toward it for the duration.
+  playAction(type, facePos) {
+    if (!this.modelMesh) return;
+    this.faceYaw = facePos
+      ? Math.atan2(facePos.x - this.mesh.position.x, facePos.z - this.mesh.position.z)
+      : null;
+    const names = ACTION_CLIPS[this.kind] && ACTION_CLIPS[this.kind][type];
+    const clip = names && this.mixer && findClip(this.modelKey, names);
+    if (clip) {
+      const a = this.mixer.clipAction(clip);
+      a.reset();
+      a.setLoop(THREE.LoopOnce, 1);
+      a.clampWhenFinished = true;
+      a.fadeIn(0.1).play();
+      if (this.mixer.baseAction) this.mixer.baseAction.fadeOut(0.1);
+      this.oneShot = a;
+      this.lunge = false;
+      this.actionT = this.actionDur = clip.duration;
+    } else if (type === 'attack') {
+      this.lunge = true;
+      this.actionT = this.actionDur = LUNGE_TIME;
+    }
+  }
+
+  actionTick(dt) {
+    if (this.actionT <= 0) return;
+    this.actionT -= dt;
+    if (this.lunge) {
+      const p = 1 - Math.max(0, this.actionT) / this.actionDur;
+      this.modelMesh.rotation.x = Math.sin(p * Math.PI) * LUNGE_ANGLE;
+    }
+    if (this.actionT > 0) return;
+    if (this.oneShot) {
+      this.oneShot.fadeOut(0.15);
+      if (this.mixer.baseAction) this.mixer.baseAction.reset().fadeIn(0.15).play();
+      this.oneShot = null;
+    }
+    this.modelMesh.rotation.x = 0;
+    this.lunge = false;
+    this.faceYaw = null;
   }
 
   refreshBar() {
@@ -1278,6 +1395,7 @@ export class Enemy {
     if (this.kind === 'healer') {
       this.auraT = 1.4;
       effects.push(new HitEffect(p, 0x4ade80, HEAL_RADIUS * 0.7, this.scene, 0.5));
+      let healed = false;
       for (const e of enemies) {
         if (e === this || e.dead || e.hp >= e.maxHp) continue;
         if (e.mesh.position.distanceToSquared(p) > HEAL_RADIUS * HEAL_RADIUS) continue;
@@ -1285,7 +1403,9 @@ export class Enemy {
         e.hp += amt;
         e.refreshBar();
         fx.floatText(e.mesh.position, `+${amt}`, 'heal');
+        healed = true;
       }
+      if (healed) this.playAction('cast');
     } else {
       this.auraT = 0.3;
       for (const e of enemies) {
@@ -1351,6 +1471,7 @@ export class Enemy {
     _boltFrom.y += 1.0;
     _sparkPos.copy(target.position);
     _sparkPos.y += 1.2;
+    this.playAction('attack', target.position);
     fx.bolt(_boltFrom, _sparkPos, cfg.color, 0.2);
     fx.burst(_sparkPos, { count: 6, color: cfg.color, speed: 2.5, size: 0.12, life: 0.35, gravity: 4 });
     target.takeDamage(cfg.dmg);
@@ -1384,6 +1505,7 @@ export class Enemy {
       this.dmgTimer -= dt;
     }
     if (this.mixer) this.mixer.update(dt * this.slowFactor);
+    if (this.modelMesh) this.actionTick(dt * this.slowFactor);
     if (this.slowTimer > 0) {
       this.slowTimer -= dt;
       if (this.slowTimer <= 0) this.slowFactor = 1;
@@ -1410,7 +1532,7 @@ export class Enemy {
       dir.normalize();
       this.mesh.position.addScaledVector(dir, step);
       if (this.modelMesh) {
-        this.modelMesh.rotation.y = Math.atan2(dir.x, dir.z);
+        this.modelMesh.rotation.y = this.actionT > 0 && this.faceYaw != null ? this.faceYaw : Math.atan2(dir.x, dir.z);
       }
     }
 
