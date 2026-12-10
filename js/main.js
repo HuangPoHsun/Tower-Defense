@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createScene, ACTIVE_PATHS } from './scene.js';
-import { Tower, Enemy, TOWER_CONFIG, effects, HitEffect } from './entities.js?v=2';
+import { Tower, Enemy, TOWER_CONFIG, effects, HitEffect } from './entities.js?v=3';
 import { MultiplicationQuiz, speakEnglish } from './quiz.js';
 import { sound } from './sound.js';
 import { preloadModels, disposeObject } from './models.js';
