@@ -150,12 +150,12 @@ export class PillarEffect {
 }
 
 export const TOWER_CONFIG = {
-  arrow:     { name: '弓箭塔', cost: 50,  hp: 80,  range: 5.5, cooldown: 0.7,  damage: 22, color: 0xf59e0b, projColor: 0xfbbf24 },
-  magic:     { name: '魔法塔', cost: 80,  hp: 80,  range: 4.8, cooldown: 1.3,  damage: 40, splash: 2.2, color: 0x8b5cf6, projColor: 0xc084fc },
-  ice:       { name: '冰凍塔', cost: 70,  hp: 100, range: 4.5, cooldown: 1.1,  damage: 14, slow: 0.5, color: 0x06b6d4, projColor: 0x67e8f9 },
-  fire:      { name: '火焰塔', cost: 90,  hp: 100, range: 4.2, cooldown: 0.45, damage: 18, color: 0xef4444, projColor: 0xf97316 },
-  lightning: { name: '雷電塔', cost: 100, hp: 80,  range: 6.5, cooldown: 1.0,  damage: 55, color: 0xeab308, projColor: 0xfef08a },
-  cannon:    { name: '砲彈塔', cost: 120, hp: 130, range: 5.0, cooldown: 1.8,  damage: 70, splash: 2.8, color: 0x334155, projColor: 0xff6b35 },
+  arrow:     { name: '弓箭塔', cost: 50,  hp: 120, range: 5.5, cooldown: 1.0,  damage: 22, color: 0xf59e0b, projColor: 0xfbbf24 },
+  magic:     { name: '魔法塔', cost: 80,  hp: 120, range: 4.8, cooldown: 1.86, damage: 40, splash: 2.2, color: 0x8b5cf6, projColor: 0xc084fc },
+  ice:       { name: '冰凍塔', cost: 70,  hp: 150, range: 4.5, cooldown: 1.57, damage: 14, slow: 0.5, color: 0x06b6d4, projColor: 0x67e8f9 },
+  fire:      { name: '火焰塔', cost: 90,  hp: 150, range: 4.2, cooldown: 0.64, damage: 18, color: 0xef4444, projColor: 0xf97316 },
+  lightning: { name: '雷電塔', cost: 100, hp: 120, range: 6.5, cooldown: 1.43, damage: 55, color: 0xeab308, projColor: 0xfef08a },
+  cannon:    { name: '砲彈塔', cost: 120, hp: 195, range: 5.0, cooldown: 2.57, damage: 70, splash: 2.8, color: 0x334155, projColor: 0xff6b35 },
 };
 
 // Balance knobs: upgrading must beat simply stacking more level-1 towers.
@@ -363,7 +363,6 @@ export class Tower {
     this.broken = false;
     this.hpBar.visible = false;
     this.config.damage = Math.round(this.config.damage * UPGRADE_DMG_MULT);
-    this.config.range = +(this.config.range + 0.8).toFixed(1);
     this.config.cooldown = +(this.config.cooldown * UPGRADE_CD_MULT).toFixed(2);
 
     // Visual upgrade: grow a bit, Lv2 gets a blue halo, Lv3 adds a gold halo + orbiting stars
@@ -965,7 +964,7 @@ export class Enemy {
     // Late waves ramp up faster than linearly (after wave 5 the extra term grows with the square).
     const late = Math.max(0, wave - 5);
     const baseHp = 45 + wave * 22 + late * late * LATE_HP_QUAD;
-    const baseSpd = 2.2 + Math.min(wave * 0.14, 1.4);
+    const baseSpd = (2.2 + Math.min(wave * 0.14, 1.4)) * 0.7;
 
     if (kind === 'runner') {
       this.maxHp = Math.round(baseHp * 0.65);
@@ -1015,7 +1014,7 @@ export class Enemy {
     this.slowTimer = 0;
     this.slowFactor = 1;
     this.rallyT = 0;
-    this.towerAtkT = 0.8;
+    this.towerAtkT = 1.14;
     this.dead = false;
     this.reachedEnd = false;
 
@@ -1324,9 +1323,9 @@ export class Enemy {
 
   attackTowerTick(dt, towers) {
     const cfg =
-      this.kind === 'boss'   ? { range: 5.2, cd: 1.8, dmg: 40, color: 0xf43f5e } :
-      this.kind === 'molten' ? { range: 2.6, cd: 1.6, dmg: 30, color: 0xf97316 } :
-      this.kind === 'tank'   ? { range: 2.6, cd: 1.6, dmg: 25, color: 0xfbbf24 } : null;
+      this.kind === 'boss'   ? { range: 5.2, cd: 2.57, dmg: 40, color: 0xf43f5e } :
+      this.kind === 'molten' ? { range: 2.6, cd: 2.29, dmg: 30, color: 0xf97316 } :
+      this.kind === 'tank'   ? { range: 2.6, cd: 2.29, dmg: 25, color: 0xfbbf24 } : null;
     if (!cfg || !towers || towers.length === 0) return;
 
     this.towerAtkT -= dt;

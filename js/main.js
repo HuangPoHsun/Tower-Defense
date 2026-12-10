@@ -13,7 +13,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 renderIcons();
 const container = document.getElementById('game-container');
-const { scene, camera, renderer, controls, buildableTiles, hoverRing, rangeIndicator, loadMap, mapGroup, clouds, ambient, world, dirLight } = createScene(container);
+const { scene, camera, renderer, controls, buildableTiles, hoverRing, rangeIndicator, loadMap, mapGroup, clouds, ambient, world, dirLight, resetCamera } = createScene(container);
 fx.init(scene, camera);
 const post = createPost(renderer, scene, camera, dirLight);
 post.setQuality(detectDefaultQuality());
@@ -127,12 +127,14 @@ const state = {
   skillPending: false, // quiz for the skill is open; cooldown only starts once it is answered
   selectedTower: 'arrow',
   waveActive: false,
+  gameStarted: false,
+  waveCountdown: 0,
   spawnQueue: 0,
   spawnTimer: 0,
   gameOver: false,
 };
 
-const MAX_TOWERS = 10; // stacking endless level-1 towers must not beat upgrading
+const MAX_TOWERS = 15; // stacking endless level-1 towers must not beat upgrading
 const towers = [];
 const enemies = [];
 const projectiles = [];
@@ -158,7 +160,6 @@ function showToast(msg, duration = 2200) {
 const upgradePanel = document.getElementById('upgrade-panel');
 const upgTitle = document.getElementById('upg-title');
 const upgStats = document.getElementById('upg-stats');
-const btnUpgRepairQuiz = document.getElementById('btn-upg-repair-quiz');
 const btnUpgRepairGold = document.getElementById('btn-upg-repair-gold');
 const btnUpgGold = document.getElementById('btn-upg-gold');
 const btnUpgQuiz = document.getElementById('btn-upg-quiz');
@@ -183,11 +184,9 @@ function selectPlacedTower(tower) {
 
   const REPAIR_COST = 15;
   if (tower.hp < tower.maxHp) {
-    btnUpgRepairQuiz.classList.remove('hidden');
     btnUpgRepairGold.classList.remove('hidden');
     btnUpgRepairGold.disabled = state.gold < REPAIR_COST;
   } else {
-    btnUpgRepairQuiz.classList.add('hidden');
     btnUpgRepairGold.classList.add('hidden');
   }
 
@@ -222,23 +221,6 @@ function selectPlacedTower(tower) {
   rangeIndicator.userData.borderMat.color.setHex(tower.baseConfig.color);
   rangeIndicator.visible = true;
 }
-
-btnUpgRepairQuiz.addEventListener('click', () => {
-  if (!selectedPlacedTower || selectedPlacedTower.hp >= selectedPlacedTower.maxHp) return;
-  const towerRef = selectedPlacedTower;
-  quiz.open({
-    badge: `${I('bulb')} 修復${towerRef.baseConfig.name}挑戰`,
-    successMsg: `${I('sparkles')} 答對了！${towerRef.baseConfig.name}已滿血修復！`,
-    onResult: (isCorrect) => {
-      if (isCorrect) {
-        state.correctCount += 1;
-        towerRef.repair();
-        updateHUD();
-        if (selectedPlacedTower === towerRef) selectPlacedTower(towerRef);
-      }
-    },
-  });
-});
 
 btnUpgRepairGold.addEventListener('click', () => {
   if (!selectedPlacedTower || selectedPlacedTower.hp >= selectedPlacedTower.maxHp) return;
@@ -319,7 +301,8 @@ function updateSkillButton() {
     label = `${I('hourglass')} 冷卻中 (${Math.ceil(state.skillCooldown)}s)`;
     disabled = true;
   } else {
-    label = `${I('bolt')} 乘法大招`;
+    const skillName = quiz.subject === 'english' ? '英文大招' : quiz.mathMode === 'mul' ? '乘法大招' : '數學大招';
+    label = `${I('bolt')} ${skillName}`;
     disabled = state.gameOver;
   }
   if (label !== skillLabelShown) {
@@ -332,6 +315,22 @@ function updateSkillButton() {
   }
 }
 
+let waveLabelShown = '';
+function updateWaveButton() {
+  let label;
+  if (state.waveActive) {
+    label = `${I('play')} 戰鬥中…`;
+  } else if (state.gameStarted && state.waveCountdown > 0 && !state.gameOver) {
+    label = `${I('play')} 開始下一波 (${Math.ceil(state.waveCountdown)}s)`;
+  } else {
+    label = `${I('play')} 開始下一波`;
+  }
+  if (label !== waveLabelShown) {
+    btnNextWave.innerHTML = label;
+    waveLabelShown = label;
+  }
+}
+
 function updateHUD() {
   livesEl.textContent = state.lives;
   livesEl.parentElement.classList.toggle('danger', state.lives > 0 && state.lives <= 3);
@@ -339,6 +338,7 @@ function updateHUD() {
   waveEl.textContent = Math.max(1, state.wave);
   setNum(correctEl, state.correctCount);
   btnNextWave.disabled = state.waveActive || state.gameOver;
+  updateWaveButton();
   updateSkillButton();
   document.querySelectorAll('.tower-btn').forEach((btn) => {
     const cost = TOWER_CONFIG[btn.dataset.type].cost;
@@ -399,6 +399,67 @@ document.querySelectorAll('.map-btn').forEach((btn) => {
   });
 });
 
+// Subject, Math Type & English Topic Selectors (2-step modal)
+const startStep1 = document.getElementById('start-step-1');
+const startStep2 = document.getElementById('start-step-2');
+const step2Summary = document.getElementById('step2-summary');
+const btnBackStep1 = document.getElementById('btn-back-step1');
+const mathPanel = document.getElementById('math-panel');
+const englishPanel = document.getElementById('english-panel');
+const mulRangeWrap = document.getElementById('mul-range-wrap');
+
+const MAP_LABELS = { grass: '草原迷宮', canyon: '螺旋峽谷', volcano: '火山Z字谷' };
+
+document.querySelectorAll('.subject-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.subject-btn').forEach((b) => b.classList.remove('selected'));
+    btn.classList.add('selected');
+    const subj = btn.dataset.subject;
+    quiz.setSubject(subj);
+    mathPanel.classList.toggle('hidden', subj !== 'math');
+    englishPanel.classList.toggle('hidden', subj !== 'english');
+    updateSkillButton();
+
+    const mapLabel = MAP_LABELS[activeMapId] || '草原迷宮';
+    const subjLabel = subj === 'english' ? '🔤 英文單字' : '🔢 數學挑戰';
+    step2Summary.textContent = `${mapLabel} · ${subjLabel}`;
+    startStep1.classList.add('hidden');
+    startStep2.classList.remove('hidden');
+  });
+});
+
+btnBackStep1.addEventListener('click', () => {
+  startStep2.classList.add('hidden');
+  startStep1.classList.remove('hidden');
+});
+
+document.querySelectorAll('.math-type-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.math-type-btn').forEach((b) => b.classList.remove('selected'));
+    btn.classList.add('selected');
+    const m = btn.dataset.math;
+    quiz.setMathMode(m);
+    mulRangeWrap.classList.toggle('hidden', m !== 'mul');
+    updateSkillButton();
+  });
+});
+
+document.querySelectorAll('.eng-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.eng-btn').forEach((b) => b.classList.remove('selected'));
+    btn.classList.add('selected');
+    quiz.setEnglishTopic(btn.dataset.topic);
+  });
+});
+
+document.querySelectorAll('.eng-dir-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.eng-dir-btn').forEach((b) => b.classList.remove('selected'));
+    btn.classList.add('selected');
+    quiz.setEnglishDir(btn.dataset.dir);
+  });
+});
+
 document.querySelectorAll('.mode-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.mode-btn').forEach((b) => b.classList.remove('selected'));
@@ -428,6 +489,8 @@ document.getElementById('btn-start-game').addEventListener('click', () => {
   sound.init();
   sound.startMusic();
   startModal.classList.add('hidden');
+  state.gameStarted = true;
+  state.waveCountdown = 30;
   updateHUD();
 });
 
@@ -478,26 +541,38 @@ const NEW_KIND_TIPS = {
   rally: `${I('alert')} 新敵人：鼓舞骷髏（紫環），附近的怪會跑得更快！`,
 };
 
-btnNextWave.addEventListener('click', () => {
+function startNextWave() {
   if (state.waveActive || state.gameOver) return;
   state.wave += 1;
   state.waveActive = true;
+  state.waveCountdown = 0;
   // Late waves bring extra enemies on top of the linear growth.
   state.spawnQueue = 4 + state.wave * 2 + Math.floor(Math.max(0, state.wave - 5) * 1.5);
   state.spawnTimer = 0;
   sound.playWaveStart();
   if (state.wave === 5 || state.wave === 10) showToast(`${I('alert')} 本波最後會出現 Boss！`, 2200);
   updateHUD();
-});
+}
+
+btnNextWave.addEventListener('click', startNextWave);
 
 document.getElementById('btn-restart').addEventListener('click', () => {
   window.location.reload();
 });
 
-// Raycasting for placing towers
+document.getElementById('btn-reset-cam').addEventListener('click', () => {
+  resetCamera();
+  sound.playSelect?.();
+});
+
+// Raycasting for placing towers (ignore drag gestures so rotating camera never accidentally builds)
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 let hoveredTile = null;
+let pointerDownPos = { x: 0, y: 0 };
+window.addEventListener('pointerdown', (e) => {
+  pointerDownPos = { x: e.clientX, y: e.clientY };
+});
 
 // Touch devices have no hover, so building is two-step: first tap previews the
 // range on that tile, second tap on the same tile confirms the build.
@@ -618,6 +693,7 @@ window.addEventListener('pointermove', (e) => {
 
 window.addEventListener('click', (e) => {
   if (e.target.closest('button') || e.target.closest('.modal') || e.target.closest('#upgrade-panel') || state.gameOver) return;
+  if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 8) return;
 
   const isTouch = lastPointerType === 'touch';
   const targetTile = getTileFromPointer(e.clientX, e.clientY);
@@ -758,7 +834,7 @@ function renderMistakeReview() {
   list.classList.remove('hidden');
   for (const m of mistakes) {
     const li = document.createElement('li');
-    li.textContent = `${m.a} × ${m.b} = ${m.answer}`;
+    li.textContent = m.label || `${m.a} × ${m.b} = ${m.answer}`;
     if (m.count > 1) {
       const badge = document.createElement('span');
       badge.className = 'review-count';
@@ -871,6 +947,13 @@ function animate(now) {
       state.skillCooldown = Math.max(0, state.skillCooldown - dt);
       updateSkillButton();
     }
+    if (state.gameStarted && !state.waveActive && !state.skillPending && state.waveCountdown > 0) {
+      state.waveCountdown = Math.max(0, state.waveCountdown - dt);
+      updateWaveButton();
+      if (state.waveCountdown <= 0) {
+        startNextWave();
+      }
+    }
     // Spawn enemies with varied types by wave
     if (state.waveActive && state.spawnQueue > 0) {
       state.spawnTimer -= dt;
@@ -949,6 +1032,7 @@ function animate(now) {
       if (state.wave >= state.maxWaves) {
         showEndModal(true);
       } else {
+        state.waveCountdown = 30;
         updateHUD();
       }
     }

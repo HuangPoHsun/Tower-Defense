@@ -23,6 +23,7 @@
     <div class="hud-stat gold" title="金幣"><span data-icon="coin"></span> <span class="hud-label">金幣</span> <span id="gold-val">120</span></div>
     <div class="hud-stat wave" title="波數"><span data-icon="wave"></span> <span class="hud-label">波數</span> <span id="wave-val">1</span>/<span id="max-wave-val">10</span></div>
     <div class="hud-stat score" title="答對題數"><span data-icon="star"></span> <span class="hud-label">答對</span> <span id="correct-val">0</span></div>
+    <button id="btn-reset-cam" class="hud-btn hud-btn-label" title="重設視角">🎥 重設視角</button>
     <button id="btn-quality" class="hud-btn" title="畫質"><span data-icon="sparkles"></span></button>
     <button id="btn-sound" class="hud-btn" title="音樂與音效"><span data-icon="volume"></span></button>
   </div>
@@ -45,7 +46,6 @@
       <span id="upg-stats" class="upg-stats">攻擊 22 · 射程 5.5</span>
     </div>
     <div class="upgrade-actions">
-      <button id="btn-upg-repair-quiz" class="upg-btn repair hidden"><span data-icon="bulb"></span> 答題免費修復</button>
       <button id="btn-upg-repair-gold" class="upg-btn gold hidden"><span data-icon="coin"></span> 修復 (15)</button>
       <button id="btn-upg-gold" class="upg-btn gold"><span data-icon="arrowUp"></span> 升級 (<span data-icon="coin"></span> 40)</button>
       <button id="btn-upg-quiz" class="upg-btn quiz"><span data-icon="bulb"></span> 答題半價 (<span data-icon="coin"></span> 20)</button>
@@ -99,40 +99,93 @@
     </div>
   </div>
 
-  <!-- Start / Mode Selection Modal -->
+  <!-- Start / Mode Selection Modal (2-Step) -->
   <div id="start-modal" class="modal">
     <div class="modal-card">
-      <h1><span data-icon="castle"></span> 99乘法王國：3D 塔防大冒險</h1>
-      <p class="subtitle">蓋起防禦塔保護城堡，答對九九乘法題目就能獲得金幣！</p>
+      <h1><span data-icon="castle"></span> 知識王國：3D 塔防大冒險</h1>
+      <p class="subtitle">蓋起防禦塔保護城堡，答對題目就能獲得金幣與大招！</p>
 
-      <div class="mode-section">
-        <h3>選擇冒險地圖：</h3>
+      <!-- Step 1: Map & Subject -->
+      <div id="start-step-1" class="mode-section">
+        <h3>1. 選擇冒險地圖：</h3>
         <div class="map-grid" id="map-selector">
           <button class="map-btn selected" data-map="grass"><span data-icon="leaf"></span> 草原迷宮</button>
           <button class="map-btn" data-map="canyon"><span data-icon="mountain"></span> 螺旋峽谷</button>
           <button class="map-btn" data-map="volcano"><span data-icon="flame"></span> 火山Z字谷</button>
         </div>
 
-        <h3>選擇要練習的乘法表：</h3>
-        <div class="mode-grid" id="table-selector">
-          <button class="mode-btn selected" data-range="all">全部 (2~9)</button>
-          <button class="mode-btn" data-range="2-5">基礎 (2~5)</button>
-          <button class="mode-btn" data-range="6-9">進階 (6~9)</button>
-          <button class="mode-btn" data-range="2">2 的乘法</button>
-          <button class="mode-btn" data-range="3">3 的乘法</button>
-          <button class="mode-btn" data-range="4">4 的乘法</button>
-          <button class="mode-btn" data-range="5">5 的乘法</button>
-          <button class="mode-btn" data-range="6">6 的乘法</button>
-          <button class="mode-btn" data-range="7">7 的乘法</button>
-          <button class="mode-btn" data-range="8">8 的乘法</button>
-          <button class="mode-btn" data-range="9">9 的乘法</button>
-          <button class="mode-btn mode-weak" id="btn-weak-mode" data-range="weak"><span data-icon="pin"></span> 弱點練習</button>
+        <h3>2. 選擇學習科目（點擊進入設定）：</h3>
+        <div class="subject-grid subject-cards" id="subject-selector">
+          <button class="subject-btn subject-card selected" data-subject="math">
+            <span class="subj-icon">🔢</span>
+            <span class="subj-title">數學挑戰</span>
+            <span class="subj-desc">九九乘法 · 加減乘除</span>
+          </button>
+          <button class="subject-btn subject-card" data-subject="english">
+            <span class="subj-icon">🔤</span>
+            <span class="subj-title">英文單字</span>
+            <span class="subj-desc">國小到多益五大階段</span>
+          </button>
         </div>
-        <div class="weak-hint" id="weak-hint"></div>
       </div>
 
-      <button id="btn-start-game" class="primary-btn"><span data-icon="rocket"></span> 開始冒險！</button>
-      <button id="btn-open-progress" class="link-btn"><span data-icon="grid"></span> 我的九九表</button>
+      <!-- Step 2: Subject Details & Start -->
+      <div id="start-step-2" class="mode-section hidden">
+        <div class="step2-header">
+          <button id="btn-back-step1" class="back-step-btn" type="button">← 上一步</button>
+          <span id="step2-summary" class="step2-summary">草原迷宮 · 🔢 數學挑戰</span>
+        </div>
+
+        <div id="math-panel">
+          <h3>選擇數學題型：</h3>
+          <div class="math-type-grid" id="math-type-selector">
+            <button class="math-type-btn selected" data-math="mul">✖️ 九九乘法</button>
+            <button class="math-type-btn" data-math="add">➕ 加法</button>
+            <button class="math-type-btn" data-math="sub">➖ 減法</button>
+            <button class="math-type-btn" data-math="div">➗ 除法</button>
+            <button class="math-type-btn" data-math="mix">🎲 綜合四則</button>
+          </div>
+
+          <div id="mul-range-wrap">
+            <h3>選擇要練習的乘法表：</h3>
+            <div class="mode-grid" id="table-selector">
+              <button class="mode-btn selected" data-range="all">全部 (2~9)</button>
+              <button class="mode-btn" data-range="2-5">基礎 (2~5)</button>
+              <button class="mode-btn" data-range="6-9">進階 (6~9)</button>
+              <button class="mode-btn" data-range="2">2 的乘法</button>
+              <button class="mode-btn" data-range="3">3 的乘法</button>
+              <button class="mode-btn" data-range="4">4 的乘法</button>
+              <button class="mode-btn" data-range="5">5 的乘法</button>
+              <button class="mode-btn" data-range="6">6 的乘法</button>
+              <button class="mode-btn" data-range="7">7 的乘法</button>
+              <button class="mode-btn" data-range="8">8 的乘法</button>
+              <button class="mode-btn" data-range="9">9 的乘法</button>
+              <button class="mode-btn mode-weak" id="btn-weak-mode" data-range="weak"><span data-icon="pin"></span> 弱點練習</button>
+            </div>
+            <div class="weak-hint" id="weak-hint"></div>
+          </div>
+
+          <button id="btn-open-progress" class="link-btn"><span data-icon="grid"></span> 我的九九表</button>
+        </div>
+
+        <div id="english-panel" class="hidden">
+          <h3>選擇英文難度階段：</h3>
+          <div class="eng-grid" id="english-topic-selector">
+            <button class="eng-btn selected" data-topic="elem_basic">🌱 國小入門</button>
+            <button class="eng-btn" data-topic="elem_adv">🌿 國小進階</button>
+            <button class="eng-btn" data-topic="junior">📘 國中</button>
+            <button class="eng-btn" data-topic="senior">📙 高中</button>
+            <button class="eng-btn" data-topic="toeic">🏆 多益金色證書</button>
+          </div>
+          <h3>出題方式：</h3>
+          <div class="subject-grid" id="english-dir-selector">
+            <button class="eng-dir-btn selected" data-dir="en2zh">🇬🇧 看英文選中文</button>
+            <button class="eng-dir-btn" data-dir="zh2en">🇹🇼 看中文選英文</button>
+          </div>
+        </div>
+
+        <button id="btn-start-game" class="primary-btn"><span data-icon="rocket"></span> 開始冒險！</button>
+      </div>
     </div>
   </div>
 
@@ -163,6 +216,10 @@
   <div id="quiz-modal" class="modal hidden">
     <div class="modal-card quiz-card">
       <div class="quiz-badge"><span data-icon="bulb"></span> 九九乘法挑戰</div>
+      <div class="quiz-timer-row">
+        <div class="quiz-timer-track"><div id="quiz-timer-bar" class="quiz-timer-bar"></div></div>
+        <span id="quiz-timer-text" class="quiz-timer-text">10s</span>
+      </div>
       <div id="quiz-question" class="quiz-question">7 × 8 = ?</div>
       <div id="quiz-options" class="quiz-options"></div>
       <div id="quiz-feedback" class="quiz-feedback hidden"></div>

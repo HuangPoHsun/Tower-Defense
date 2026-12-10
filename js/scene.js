@@ -11,8 +11,8 @@ import {
   createCloudTexture,
 } from './textures.js';
 import { cloneModel, tintModel, disposeObject } from './models.js';
-import { createWorld } from './world.js';
-import { createAmbient } from './ambient.js';
+import { createWorld } from './world.js?v=3';
+import { createAmbient } from './ambient.js?v=2';
 
 // 10x10 grid: 0 = grass (buildable), 1 = path, 2 = castle, 3 = tree obstacle, 4 = rock obstacle
 export const GRID_SIZE = 10;
@@ -106,6 +106,31 @@ export function gridToWorld(row, col) {
   return new THREE.Vector3(col * TILE_SIZE - offset, 0, row * TILE_SIZE - offset);
 }
 
+function randomizeObstacles(baseLayout) {
+  const layout = baseLayout.map((row) => [...row]);
+  const coords = [];
+  let treeCount = 0;
+  let rockCount = 0;
+  for (let r = 0; r < layout.length; r++) {
+    for (let c = 0; c < layout[r].length; c++) {
+      const t = layout[r][c];
+      if (t === 0 || t === 3 || t === 4) {
+        coords.push([r, c]);
+        if (t === 3) treeCount++;
+        else if (t === 4) rockCount++;
+      }
+    }
+  }
+  for (let i = coords.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [coords[i], coords[j]] = [coords[j], coords[i]];
+  }
+  coords.forEach(([r, c], idx) => {
+    layout[r][c] = idx < treeCount ? 3 : idx < treeCount + rockCount ? 4 : 0;
+  });
+  return layout;
+}
+
 export function createScene(container) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x87ceeb);
@@ -128,10 +153,16 @@ export function createScene(container) {
   scene.environmentIntensity = 0.45;
 
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enabled = false;
-  controls.enableRotate = false;
+  controls.enabled = true;
+  controls.enableRotate = true;
+  controls.enableZoom = true;
   controls.enablePan = false;
-  controls.enableZoom = false;
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.minPolarAngle = Math.PI / 7;
+  controls.maxPolarAngle = Math.PI / 3.1;
+  controls.minDistance = 11;
+  controls.maxDistance = 32;
 
   let fogScale = 1; // keep the board out of the haze when the camera has to back off (portrait)
   function fitCameraToBoard() {
@@ -217,7 +248,8 @@ export function createScene(container) {
     color: 0xffffff,
     roughness: 0.95,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.3,
+    depthWrite: false,
   });
   const cloudCoords = [
     [-18, 9, -16, 1.1],
@@ -247,6 +279,7 @@ export function createScene(container) {
   // Clean, vibrant stylized colors for tiles (harmonizes with Kenney GLB models)
   function loadMap(mapId = 'grass') {
     const cfg = MAPS[mapId] || MAPS.grass;
+    const layout = randomizeObstacles(cfg.layout);
     PATH_WAYPOINTS.length = 0;
     PATH_WAYPOINTS.push(...cfg.waypoints);
 
@@ -278,7 +311,7 @@ export function createScene(container) {
 
     for (let r = 0; r < GRID_SIZE; r++) {
       for (let c = 0; c < GRID_SIZE; c++) {
-        const type = cfg.layout[r][c];
+        const type = layout[r][c];
         const pos = gridToWorld(r, c);
         let mat = (r + c) % 2 === 0 ? grassMat1 : grassMat2;
         if (type === 1 || type === 2) mat = pathMat;
@@ -310,16 +343,9 @@ export function createScene(container) {
               const tMesh = cloneModel(key, sc);
               if (tMesh) {
                 hasGlb = true;
-                // Seamless trunk extension matching KayKit's warm brown palette so trunks stay visible at 45°
-                const trunk = new THREE.Mesh(
-                  new THREE.CylinderGeometry(0.11 * sc, 0.14 * sc, 0.55, 6),
-                  new THREE.MeshStandardMaterial({ color: 0x7b482e, roughness: 0.85, flatShading: true })
-                );
-                trunk.position.set(tx, 0.27, tz);
-                trunk.castShadow = true;
-                grove.add(trunk);
-
-                tMesh.position.set(tx, 0.42, tz);
+                // Keep KayKit's single seamless trunk grounded at y=0 and stretch Y slightly for 45° visibility
+                tMesh.scale.y *= 1.32;
+                tMesh.position.set(tx, 0, tz);
                 tMesh.rotation.y = Math.random() * Math.PI * 2;
                 grove.add(tMesh);
               }
@@ -376,7 +402,25 @@ export function createScene(container) {
       }
     }
 
-    ambient.setMap(mapId, { layout: cfg.layout, gridToWorld, tileSize: TILE_SIZE, pathMaterial: pathMat });
+    if (cfg.waypoints && cfg.waypoints.length >= 2) {
+      const p0 = gridToWorld(cfg.waypoints[0][0], cfg.waypoints[0][1]);
+      const p1 = gridToWorld(cfg.waypoints[1][0], cfg.waypoints[1][1]);
+      const dx = p1.x - p0.x;
+      const dz = p1.z - p0.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const nx = dx / len;
+      const nz = dz / len;
+      const { pad, arrow } = createSpawnIndicatorMesh();
+      pad.position.set(p0.x, 0.14, p0.z);
+      mapGroup.add(pad);
+      arrow.position.set(p0.x + nx * 0.18, 1.18, p0.z + nz * 0.18);
+      arrow.scale.set(1.45, 1.45, 1.45);
+      arrow.rotation.y = Math.atan2(nx, nz);
+      mapGroup.add(arrow);
+      ambient.addPulse(arrow, nx, nz);
+    }
+
+    ambient.setMap(mapId, { layout, gridToWorld, tileSize: TILE_SIZE, pathMaterial: pathMat });
   }
 
   loadMap('grass');
@@ -435,7 +479,7 @@ export function createScene(container) {
     fitCameraToBoard();
   });
 
-  return { scene, camera, renderer, controls, buildableTiles, hoverRing, rangeIndicator, loadMap, mapGroup, clouds, ambient, world, dirLight, hemiLight };
+  return { scene, camera, renderer, controls, buildableTiles, hoverRing, rangeIndicator, loadMap, mapGroup, clouds, ambient, world, dirLight, hemiLight, resetCamera: fitCameraToBoard };
 }
 
 function createSkyTexture(topColor, bottomColor) {
@@ -696,4 +740,58 @@ function createCastleMesh(stoneTex, woodTex, roofTex) {
   }
 
   return group;
+}
+
+function createSpawnIndicatorMesh() {
+  const pad = new THREE.Group();
+  const disc = new THREE.Mesh(
+    new THREE.CircleGeometry(0.48, 24),
+    new THREE.MeshBasicMaterial({ color: 0x7f1d1d, transparent: true, opacity: 0.55 })
+  );
+  disc.rotation.x = -Math.PI / 2;
+  pad.add(disc);
+
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.48, 0.72, 24),
+    new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.01;
+  pad.add(ring);
+
+  const arrow = new THREE.Group();
+  const arrowMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    emissive: 0xdc2626,
+    emissiveIntensity: 0.75,
+    roughness: 0.35,
+  });
+
+  // Extrude a single crisp 2D arrow silhouette so shaft and head align seamlessly along +Z
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.16, -0.52);
+  shape.lineTo(0.16, -0.52);
+  shape.lineTo(0.16, 0.02);
+  shape.lineTo(0.44, 0.02);
+  shape.lineTo(0, 0.58);
+  shape.lineTo(-0.44, 0.02);
+  shape.lineTo(-0.16, 0.02);
+  shape.closePath();
+
+  const arrowGeo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.16,
+    bevelEnabled: true,
+    bevelThickness: 0.03,
+    bevelSize: 0.03,
+    bevelSegments: 2,
+  });
+  // Rotate +Y_2d tip to +Z world, and center vertically
+  arrowGeo.rotateX(Math.PI / 2);
+  arrowGeo.translate(0, 0.08, 0);
+
+  const arrowMesh = new THREE.Mesh(arrowGeo, arrowMat);
+  arrowMesh.castShadow = true;
+  arrow.add(arrowMesh);
+
+  return { pad, arrow };
 }

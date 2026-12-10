@@ -47,6 +47,7 @@ export function createAmbient(scene) {
   const dotTex = makeDotTexture();
 
   let sways = [];
+  let pulses = [];
   let systems = [];
   let tufts = null;
   let pathMat = null;
@@ -67,6 +68,7 @@ export function createAmbient(scene) {
       tufts = null;
     }
     sways = [];
+    pulses = [];
     pathMat = null;
     glow = false;
   }
@@ -177,6 +179,17 @@ export function createAmbient(scene) {
       sways.push({ obj, amp, phase: Math.random() * Math.PI * 2 });
     },
 
+    addPulse(obj, dirX = 0, dirZ = 1) {
+      pulses.push({
+        obj,
+        dirX,
+        dirZ,
+        baseX: obj.position.x,
+        baseY: obj.position.y,
+        baseZ: obj.position.z,
+      });
+    },
+
     update(dt) {
       t += dt;
 
@@ -210,6 +223,13 @@ export function createAmbient(scene) {
         if (!s.obj.parent) continue;
         s.obj.rotation.z = Math.sin(t * 1.5 + s.phase) * s.amp;
         s.obj.rotation.x = Math.cos(t * 1.2 + s.phase) * s.amp * 0.6;
+      }
+
+      for (const p of pulses) {
+        if (!p.obj.parent) continue;
+        const slide = Math.sin(t * 3.2) * 0.22;
+        const bob = Math.sin(t * 4.5) * 0.08;
+        p.obj.position.set(p.baseX + p.dirX * slide, p.baseY + bob, p.baseZ + p.dirZ * slide);
       }
 
       if (glow && pathMat) {

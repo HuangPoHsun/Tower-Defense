@@ -20,11 +20,17 @@ const THEMES = {
   },
 };
 
-// x, y (top surface), z, size
+// x, y (top surface), z, size — arranged around all 4 sides (360°) of the board
 const ISLETS = [
+  // North (-Z)
   [-15, -1.4, -13.5, 1.0], [-7.5, -2.1, -17, 0.8], [4.5, -1.8, -17.5, 1.1], [13.5, -1.3, -14.5, 0.9],
-  [-17.5, -2.0, -2.5, 1.0], [-16.5, -1.7, 6.5, 0.8], [17, -2.0, -3.5, 1.0], [17.5, -1.8, 5.5, 0.8],
   [0, -3.4, -23, 1.3], [-12.5, -3.0, -21.5, 1.1], [12, -3.0, -21, 1.0],
+  // West (-X) & East (+X)
+  [-17.5, -2.0, -2.5, 1.0], [-16.5, -1.7, 6.5, 0.8], [17, -2.0, -3.5, 1.0], [17.5, -1.8, 5.5, 0.8],
+  [-21.5, -2.9, 1.5, 1.1], [21.5, -2.8, 1.0, 1.1],
+  // South (+Z)
+  [-14.5, -1.5, 14.0, 0.95], [-6.5, -2.0, 17.5, 0.85], [5.5, -1.7, 17.0, 1.05], [14.5, -1.4, 14.0, 0.95],
+  [0, -3.3, 22.5, 1.25], [-12, -2.9, 21.0, 1.05], [12.5, -3.1, 21.5, 1.0],
 ];
 
 function mulberry32(seed) {
@@ -123,18 +129,17 @@ export function createWorld(scene) {
   }
 
   function buildClouds(theme, rand) {
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 24; i++) {
       const key = rand() < 0.65 ? 'cloud_big' : 'cloud_small';
       const s = 2.4 + rand() * 2.2;
       const cloud = cloneModel(key, s);
       if (!cloud) continue;
       tintModel(cloud, theme.cloud);
-      let x, z;
-      do {
-        x = (rand() - 0.5) * 70;
-        z = -34 + rand() * 38; // keep clouds off the foreground: they read as boulders up close
-      } while (Math.hypot(x, z) < 14);
-      cloud.position.set(x, -4.2 - rand() * 3.4, z);
+      const angle = (i / 24) * Math.PI * 2 + rand() * 0.3;
+      const dist = 16 + rand() * 18;
+      const x = Math.cos(angle) * dist;
+      const z = Math.sin(angle) * dist;
+      cloud.position.set(x, -4.4 - rand() * 3.4, z);
       cloud.rotation.y = rand() * Math.PI * 2;
       group.add(noShadow(cloud));
       clouds.push({ mesh: cloud, speed: 0.15 + rand() * 0.25 });
@@ -152,16 +157,6 @@ export function createWorld(scene) {
 
   // Called by scene.js right after the castle model is placed on the map.
   function setCastle(model, pos, mapGroup) {
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: 0xfacc15, transparent: true, opacity: 0.55,
-      depthWrite: false, side: THREE.DoubleSide,
-    });
-    const ringGeo = new THREE.RingGeometry(1.45, 1.9, 40);
-    ringGeo.rotateX(-Math.PI / 2);
-    const ring = new THREE.Mesh(ringGeo, ringMat);
-    ring.position.set(pos.x, 0.27, pos.z);
-    mapGroup.add(ring);
-
     let flag = null;
     let flagBase = null;
     if (model && model.userData.isGlbCastle) {
@@ -181,7 +176,7 @@ export function createWorld(scene) {
       flagBase = Float32Array.from(flagGeo.attributes.position.array);
       model.add(pole, flag);
     }
-    castle = { model, basePos: model ? model.position.clone() : null, ring, ringMat, flag, flagBase, hit: 0 };
+    castle = { model, basePos: model ? model.position.clone() : null, flag, flagBase, hit: 0 };
   }
 
   function castleHit() {
@@ -195,13 +190,8 @@ export function createWorld(scene) {
       if (c.mesh.position.x > 38) c.mesh.position.x = -38;
     }
     if (!castle) return;
-    const pulse = 0.5 + 0.5 * Math.sin(time * 2.2);
     if (castle.hit > 0) castle.hit = Math.max(0, castle.hit - dt);
     const h = castle.hit / 0.7;
-    castle.ringMat.color.setHex(h > 0 ? 0xef4444 : 0xfacc15);
-    castle.ringMat.opacity = (0.35 + 0.3 * pulse) + h * 0.4;
-    const rs = 1 + 0.05 * pulse + h * 0.25;
-    castle.ring.scale.set(rs, 1, rs);
     if (castle.model && castle.basePos) {
       castle.model.position.x = castle.basePos.x + Math.sin(time * 70) * 0.07 * h;
       const sq = 1 + h * 0.04;
