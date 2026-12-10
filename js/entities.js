@@ -871,7 +871,9 @@ export class Projectile {
     const dir = targetPos.sub(this.mesh.position);
     const dist = dir.length();
 
-    if (dist < 0.35) {
+    // Hit if this frame's step would reach the target; otherwise a big step (2x speed, low fps)
+    // overshoots and the shot bounces back and forth around the enemy.
+    if (dist < 0.35 || dist <= this.speed * dt) {
       this.hit(enemies);
       this.destroy();
     } else {
