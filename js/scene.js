@@ -183,8 +183,6 @@ export function createScene(container) {
     // On short landscape screens the HUD bars eat a big share of the height, so pull back a little.
     const shortPad = window.innerHeight < 480 ? 1.22 : 1;
     // Fit the board plus its edge dressing (spawn arrow, side trees reach ~x=+-12).
-    // The old (1.15/aspect)*1.14 with a 0.55 clamp stopped scaling on narrow
-    // phones, so the board edges were cropped on iPhone portrait (aspect ~0.57).
     // 1.5/aspect, floored at 1.0, keeps the whole board in frame down to aspect
     // 0.4 while leaving wide-screen framing (scale 1.0) untouched.
     const scale = Math.max(1.0, 1.5 / Math.max(aspect, 0.4)) * shortPad;
@@ -200,6 +198,12 @@ export function createScene(container) {
     }
     camera.position.set(0, baseY, baseZ);
     controls.target.set(0, 0, targetZ);
+    // Let the zoom-out limit follow the fitted distance. A fixed maxDistance
+    // of 32 was closer than the fitted distance on portrait phones (~59), so
+    // every controls.update() snapped the camera back to 32 and cropped the
+    // board no matter what the fit formula did. 1.2x headroom lets the player
+    // zoom out a little past the fit; wide screens keep the old limit of 32.
+    controls.maxDistance = Math.max(32, camera.position.distanceTo(controls.target) * 1.2);
     controls.update();
   }
   fitCameraToBoard();
