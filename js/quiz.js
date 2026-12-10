@@ -11,6 +11,12 @@ export function speakEnglish(text) {
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'en-US';
     u.rate = 0.88;
+    // iOS pauses the game's <audio> BGM while speechSynthesis talks and never
+    // resumes it on its own. Resume the music when the utterance finishes
+    // (onend does not always fire on iOS, so the tick() safety net below is
+    // the real backstop).
+    u.onend = () => sound.resumeMusic();
+    u.onerror = () => sound.resumeMusic();
     window.speechSynthesis.speak(u);
   } catch { /* ignore */ }
 }

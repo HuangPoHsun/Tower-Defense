@@ -78,6 +78,14 @@ class MusicTrack {
   tick() {
     if (!this.pair || this.missing || this.level === 0) return;
     const a = this.pair[this.cur];
+    if (a.el.paused) {
+      // Safety net: the system can pause the <audio> element out from under us
+      // (iOS speechSynthesis, phone calls, Siri) and never resumes it. The
+      // level check above keeps faded-out tracks (e.g. the boss track while
+      // the main track plays) from being revived.
+      a.el.play().catch(() => {});
+      return;
+    }
     const d = a.el.duration;
     if (!Number.isFinite(d)) return; // metadata not loaded yet
     if (d < CROSSFADE * 3) {
@@ -190,7 +198,10 @@ class SoundManager {
       this.music = {};
       for (const [mode, url] of Object.entries(MUSIC)) this.music[mode] = new MusicTrack(this, url);
       this.timer = setInterval(() => {
-        if (this.enabled && !document.hidden) for (const m of Object.values(this.music)) m.tick();
+        if (this.enabled && !document.hidden) {
+          if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+          for (const m of Object.values(this.music)) m.tick();
+        }
       }, 200);
     }
     this.setMusicMode('main', true);
