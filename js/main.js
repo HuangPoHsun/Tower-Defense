@@ -1,13 +1,14 @@
 import * as THREE from 'three';
-import { createScene } from './scene.js';
-import { Tower, Enemy, TOWER_CONFIG, effects, HitEffect } from './entities.js';
-import { MultiplicationQuiz } from './quiz.js';
+import { createScene, ACTIVE_PATHS } from './scene.js';
+import { Tower, Enemy, TOWER_CONFIG, effects, HitEffect } from './entities.js?v=2';
+import { MultiplicationQuiz, speakEnglish } from './quiz.js';
 import { sound } from './sound.js';
 import { preloadModels, disposeObject } from './models.js';
 import { fx } from './fx.js';
 import { createPost, detectDefaultQuality } from './post.js';
 import { I, renderIcons } from './icons.js';
 import { initProgressUI } from './progress-ui.js';
+import { engProgress } from './eng-progress.js';
 import { initAudioUI } from './audio-ui.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
@@ -129,12 +130,15 @@ const state = {
   waveActive: false,
   gameStarted: false,
   waveCountdown: 0,
+  speedMult: 1,
+  paused: false,
   spawnQueue: 0,
   spawnTimer: 0,
   gameOver: false,
 };
 
 const MAX_TOWERS = 15; // stacking endless level-1 towers must not beat upgrading
+const MAX_GOLD = 9999;
 const towers = [];
 const enemies = [];
 const projectiles = [];
@@ -146,8 +150,54 @@ const waveEl = document.getElementById('wave-val');
 const correctEl = document.getElementById('correct-val');
 const btnNextWave = document.getElementById('btn-next-wave');
 const btnMathBoost = document.getElementById('btn-math-boost');
+const btnSpeed = document.getElementById('btn-speed');
+const btnPause = document.getElementById('btn-pause');
+const towerTraitTip = document.getElementById('tower-trait-tip');
+const wavePreviewTip = document.getElementById('wave-preview-tip');
 const toastEl = document.getElementById('toast');
 let toastTimer = null;
+
+function getNextWavePreview(nextWave) {
+  if (nextWave <= 1) return '一般骷髏';
+  if (nextWave === 2) return '一般骷髏、疾跑骷髏';
+  if (nextWave <= 4) return '一般、疾跑、坦克骷髏';
+  if (nextWave === 5) return '一般、疾跑、坦克 + 👑 Boss';
+  if (nextWave === 6) return '新增 治療骷髏（綠環回血）';
+  if (nextWave === 7) return '新增 熔岩骷髏（免疫冰凍）';
+  if (nextWave <= 9) return '新增 鼓舞骷髏（紫環加速）';
+  return '全軍總攻 + 👑 最終 Boss';
+}
+
+function updateTowerTraitTip(type = state.selectedTower) {
+  if (!towerTraitTip) return;
+  if (selectedPlacedTower) {
+    towerTraitTip.classList.add('hidden');
+    return;
+  }
+  const cfg = TOWER_CONFIG[type];
+  if (cfg) {
+    const short = cfg.cost - state.gold;
+    const lackNote = short > 0 ? `（金幣不足，還差 ${short}）` : '';
+    towerTraitTip.textContent = `${cfg.name}（${cfg.cost}金幣）：${cfg.desc}${lackNote}`;
+    towerTraitTip.classList.toggle('unaffordable', short > 0);
+    towerTraitTip.classList.remove('hidden');
+  }
+}
+
+function updateWavePreviewTip() {
+  if (!wavePreviewTip) return;
+  if (!state.gameStarted || state.waveActive || state.gameOver || selectedPlacedTower || state.wave >= state.maxWaves) {
+    wavePreviewTip.classList.add('hidden');
+    return;
+  }
+  const nextWave = state.wave + 1;
+  wavePreviewTip.textContent = `第 ${nextWave} 波預告：${getNextWavePreview(nextWave)}`;
+  wavePreviewTip.classList.remove('hidden');
+}
+
+function addGold(amount) {
+  state.gold = Math.min(MAX_GOLD, state.gold + amount);
+}
 
 function showToast(msg, duration = 2200) {
   toastEl.innerHTML = msg;
@@ -172,6 +222,8 @@ function selectPlacedTower(tower) {
   if (!tower) {
     upgradePanel.classList.add('hidden');
     rangeIndicator.visible = false;
+    updateTowerTraitTip();
+    updateWavePreviewTip();
     return;
   }
   const lvLabel = tower.level >= tower.maxLevel ? 'Lv.MAX' : `Lv.${tower.level}`;
@@ -180,7 +232,9 @@ function selectPlacedTower(tower) {
   const hpText = tower.broken
     ? `<span class="upg-warn">已損壞停擺 (0/${tower.maxHp})</span>`
     : `耐久 ${tower.hp}/${tower.maxHp}`;
-  upgStats.innerHTML = `攻擊 ${tower.config.damage} · 射程 ${tower.config.range} · ${hpText}`;
+  upgStats.innerHTML = `攻擊 ${tower.config.damage} · 射程 ${tower.config.range} · ${hpText}<br><span style="color:#475569;font-size:12px">${tower.baseConfig.desc}</span>`;
+  updateTowerTraitTip();
+  updateWavePreviewTip();
 
   const REPAIR_COST = 15;
   if (tower.hp < tower.maxHp) {
@@ -274,7 +328,7 @@ btnUpgQuiz.addEventListener('click', () => {
 
 btnUpgSell.addEventListener('click', () => {
   if (!selectedPlacedTower) return;
-  state.gold += selectedPlacedTower.getSellValue();
+  addGold(selectedPlacedTower.getSellValue());
   const idx = towers.indexOf(selectedPlacedTower);
   if (idx !== -1) towers.splice(idx, 1);
   selectedPlacedTower.playSellFx();
@@ -340,6 +394,8 @@ function updateHUD() {
   btnNextWave.disabled = state.waveActive || state.gameOver;
   updateWaveButton();
   updateSkillButton();
+  updateTowerTraitTip();
+  updateWavePreviewTip();
   document.querySelectorAll('.tower-btn').forEach((btn) => {
     const cost = TOWER_CONFIG[btn.dataset.type].cost;
     btn.classList.toggle('unaffordable', state.gold < cost);
@@ -351,7 +407,7 @@ function updateHUD() {
 function handleBoostResult(isCorrect) {
   if (isCorrect) {
     state.combo += 1;
-    state.gold += 50 + Math.min(state.combo * 10, 50);
+    addGold(50 + Math.min(state.combo * 10, 50));
     state.correctCount += 1;
     state.feverTimer = 8.0; // 8 seconds of 2x tower attack speed!
 
@@ -485,23 +541,116 @@ function refreshWeakMode(weakCount) {
 }
 initProgressUI({ onChange: refreshWeakMode });
 
+// English Vocabulary Notebook Modal
+const engNotebookModal = document.getElementById('eng-notebook-modal');
+const engNotebookSummary = document.getElementById('eng-notebook-summary');
+const engNotebookList = document.getElementById('eng-notebook-list');
+
+function renderEngNotebook() {
+  const sum = engProgress.summary();
+  const missed = engProgress.getMissedWords();
+  engNotebookSummary.textContent = `已練習 ${sum.practised} 個單字 · 待複習錯題 ${sum.missed} 個`;
+  engNotebookList.innerHTML = '';
+  if (missed.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'eng-nb-empty';
+    empty.textContent = '目前沒有錯題！答錯過的單字會自動收錄到這裡方便複習。';
+    engNotebookList.appendChild(empty);
+    return;
+  }
+  missed.forEach((w) => {
+    const row = document.createElement('div');
+    row.className = 'eng-nb-row';
+    const wordBox = document.createElement('div');
+    wordBox.className = 'eng-nb-word';
+    const enEl = document.createElement('span');
+    enEl.className = 'eng-nb-en';
+    enEl.textContent = w.en;
+    const zhEl = document.createElement('span');
+    zhEl.className = 'eng-nb-zh';
+    zhEl.textContent = w.zh;
+    wordBox.append(enEl, zhEl);
+
+    const actions = document.createElement('div');
+    actions.className = 'eng-nb-actions';
+    const badge = document.createElement('span');
+    badge.className = 'eng-nb-badge';
+    badge.textContent = `錯 ${w.wrong} 次`;
+    const speakBtn = document.createElement('button');
+    speakBtn.type = 'button';
+    speakBtn.className = 'eng-nb-btn';
+    speakBtn.textContent = '🔊';
+    speakBtn.title = '聽發音';
+    speakBtn.addEventListener('click', () => speakEnglish(w.en));
+    const learnedBtn = document.createElement('button');
+    learnedBtn.type = 'button';
+    learnedBtn.className = 'eng-nb-btn';
+    learnedBtn.textContent = '✓ 已學會';
+    learnedBtn.addEventListener('click', () => {
+      engProgress.markLearned(w.en);
+      renderEngNotebook();
+    });
+    actions.append(badge, speakBtn, learnedBtn);
+    row.append(wordBox, actions);
+    engNotebookList.appendChild(row);
+  });
+}
+
+document.getElementById('btn-open-eng-notebook').addEventListener('click', () => {
+  renderEngNotebook();
+  engNotebookModal.classList.remove('hidden');
+});
+document.getElementById('btn-eng-notebook-close').addEventListener('click', () => {
+  engNotebookModal.classList.add('hidden');
+});
+document.getElementById('btn-eng-notebook-clear').addEventListener('click', () => {
+  engProgress.clearAll();
+  renderEngNotebook();
+});
+
 document.getElementById('btn-start-game').addEventListener('click', () => {
   sound.init();
   sound.startMusic();
   startModal.classList.add('hidden');
   state.gameStarted = true;
+  const entranceCount = new Set(ACTIVE_PATHS.map((p) => `${p[0][0]},${p[0][1]}`)).size;
+  state.gold = entranceCount > 1 ? 220 : 120;
   state.waveCountdown = 30;
   updateHUD();
 });
 
-// Tower Selection
+// Tower Selection & Trait Hover Preview
 document.querySelectorAll('.tower-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.tower-btn').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     state.selectedTower = btn.dataset.type;
+    if (selectedPlacedTower) selectPlacedTower(null);
     updateRangePreview();
+    updateTowerTraitTip(btn.dataset.type);
   });
+  btn.addEventListener('mouseenter', () => {
+    updateTowerTraitTip(btn.dataset.type);
+  });
+  btn.addEventListener('mouseleave', () => {
+    updateTowerTraitTip(state.selectedTower);
+  });
+});
+
+btnSpeed.addEventListener('click', () => {
+  state.speedMult = state.speedMult === 1 ? 2 : 1;
+  btnSpeed.textContent = `⏩ ${state.speedMult}x`;
+  btnSpeed.classList.toggle('active', state.speedMult === 2);
+  sound.playSelect?.();
+});
+
+btnPause.addEventListener('click', () => {
+  if (state.gameOver) return;
+  state.paused = !state.paused;
+  btnPause.textContent = state.paused ? '▶ 繼續' : '⏸ 暫停';
+  btnPause.classList.toggle('active', state.paused);
+  showToast(state.paused ? '遊戲已暫停' : '繼續遊戲', 1200);
+  sound.playSelect?.();
 });
 
 btnMathBoost.addEventListener('click', () => {
@@ -736,7 +885,7 @@ window.addEventListener('click', (e) => {
           targetTile.userData.obstacleType = null;
           effects.push(new HitEffect(targetTile.position, 0x4ade80, 1.6, scene, 0.55));
           state.correctCount += 1;
-          state.gold += 15;
+          addGold(15);
           updateHUD();
           updateRangePreview();
         } else {
@@ -943,20 +1092,21 @@ function animate(now) {
   }
 
   if (!state.gameOver) {
-    if (state.skillCooldown > 0) {
-      state.skillCooldown = Math.max(0, state.skillCooldown - dt);
+    const simDt = (state.paused || state.skillPending) ? 0 : dt * state.speedMult;
+    if (simDt > 0 && state.skillCooldown > 0) {
+      state.skillCooldown = Math.max(0, state.skillCooldown - simDt);
       updateSkillButton();
     }
-    if (state.gameStarted && !state.waveActive && !state.skillPending && state.waveCountdown > 0) {
-      state.waveCountdown = Math.max(0, state.waveCountdown - dt);
+    if (simDt > 0 && state.gameStarted && !state.waveActive && state.waveCountdown > 0) {
+      state.waveCountdown = Math.max(0, state.waveCountdown - simDt);
       updateWaveButton();
       if (state.waveCountdown <= 0) {
         startNextWave();
       }
     }
     // Spawn enemies with varied types by wave
-    if (state.waveActive && state.spawnQueue > 0) {
-      state.spawnTimer -= dt;
+    if (simDt > 0 && state.waveActive && state.spawnQueue > 0) {
+      state.spawnTimer -= simDt;
       if (state.spawnTimer <= 0) {
         let kind = 'normal';
         if ((state.wave === 5 || state.wave === 10) && state.spawnQueue === 1) {
@@ -972,7 +1122,8 @@ function animate(now) {
         } else if (state.wave >= 3 && state.spawnQueue % 4 === 0) {
           kind = 'tank';
         }
-        enemies.push(new Enemy(state.wave, scene, kind));
+        const pathIdx = ACTIVE_PATHS.length > 1 ? (state.spawnQueue % ACTIVE_PATHS.length) : 0;
+        enemies.push(new Enemy(state.wave, scene, kind, pathIdx));
         if (kind === 'boss') startBossIntro();
         else if (NEW_KIND_TIPS[kind] && !seenKinds.has(kind)) {
           seenKinds.add(kind);
@@ -985,10 +1136,10 @@ function animate(now) {
     }
 
     // Update towers (2x speed during fever mode!)
-    if (state.feverTimer > 0) state.feverTimer -= dt;
+    if (simDt > 0 && state.feverTimer > 0) state.feverTimer -= simDt;
     const fever = state.feverTimer > 0;
     fx.setFever(fever);
-    const towerDt = fever ? dt * 2 : dt;
+    const towerDt = fever ? simDt * 2 : simDt;
     for (const tower of towers) {
       tower.setFever(fever);
       tower.update(towerDt, enemies, projectiles, scene);
@@ -996,20 +1147,20 @@ function animate(now) {
 
     // Update projectiles
     for (let i = projectiles.length - 1; i >= 0; i--) {
-      projectiles[i].update(dt, enemies);
+      projectiles[i].update(simDt, enemies);
       if (projectiles[i].dead) projectiles.splice(i, 1);
     }
 
     // Update hit effects
     for (let i = effects.length - 1; i >= 0; i--) {
-      effects[i].update(dt);
+      effects[i].update(simDt);
       if (effects[i].dead) effects.splice(i, 1);
     }
 
     // Update enemies
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i];
-      e.update(dt, enemies, towers);
+      e.update(simDt, enemies, towers);
       if (e.dead) {
         if (e.reachedEnd) {
           state.lives = Math.max(0, state.lives - (e.lifeDamage || 1));
@@ -1018,7 +1169,7 @@ function animate(now) {
           fx.shake(0.18, 0.3);
           if (state.lives <= 0) showEndModal(false);
         } else {
-          state.gold += e.reward;
+          addGold(e.reward);
         }
         enemies.splice(i, 1);
         updateHUD();

@@ -23,6 +23,8 @@
     <div class="hud-stat gold" title="金幣"><span data-icon="coin"></span> <span class="hud-label">金幣</span> <span id="gold-val">120</span></div>
     <div class="hud-stat wave" title="波數"><span data-icon="wave"></span> <span class="hud-label">波數</span> <span id="wave-val">1</span>/<span id="max-wave-val">10</span></div>
     <div class="hud-stat score" title="答對題數"><span data-icon="star"></span> <span class="hud-label">答對</span> <span id="correct-val">0</span></div>
+    <button id="btn-speed" class="hud-btn hud-btn-label" title="切換遊戲速度">⏩ 1x</button>
+    <button id="btn-pause" class="hud-btn hud-btn-label" title="暫停 / 繼續">⏸ 暫停</button>
     <button id="btn-reset-cam" class="hud-btn hud-btn-label" title="重設視角">🎥 重設視角</button>
     <button id="btn-quality" class="hud-btn" title="畫質"><span data-icon="sparkles"></span></button>
     <button id="btn-sound" class="hud-btn" title="音樂與音效"><span data-icon="volume"></span></button>
@@ -53,6 +55,10 @@
       <button id="btn-upg-close" class="upg-btn close"><span data-icon="x"></span></button>
     </div>
   </div>
+
+  <!-- Tower Trait & Next-Wave Preview Pills -->
+  <div id="tower-trait-tip" class="tower-trait-tip">弓箭塔：射程遠、攻速快 · 單體主力輸出</div>
+  <div id="wave-preview-tip" class="wave-preview-tip hidden"></div>
 
   <!-- Bottom Action Bar -->
   <div id="hud-bottom">
@@ -182,6 +188,7 @@
             <button class="eng-dir-btn selected" data-dir="en2zh">🇬🇧 看英文選中文</button>
             <button class="eng-dir-btn" data-dir="zh2en">🇹🇼 看中文選英文</button>
           </div>
+          <button id="btn-open-eng-notebook" class="link-btn" type="button">📖 我的單字本</button>
         </div>
 
         <button id="btn-start-game" class="primary-btn"><span data-icon="rocket"></span> 開始冒險！</button>
@@ -209,6 +216,19 @@
         <input type="file" id="progress-file" accept="application/json,.json" hidden />
       </div>
       <button id="btn-progress-close" class="primary-btn small">關閉</button>
+    </div>
+  </div>
+
+  <!-- English Vocabulary Notebook Modal -->
+  <div id="eng-notebook-modal" class="modal hidden">
+    <div class="modal-card progress-card">
+      <h1>📖 我的單字本</h1>
+      <p class="subtitle" id="eng-notebook-summary"></p>
+      <div id="eng-notebook-list" class="eng-notebook-list"></div>
+      <div class="pg-actions">
+        <button class="link-btn danger" id="btn-eng-notebook-clear" type="button">清除單字本</button>
+      </div>
+      <button id="btn-eng-notebook-close" class="primary-btn small" type="button">關閉</button>
     </div>
   </div>
 
@@ -248,6 +268,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/main.js?v=4"></script>
 </body>
 </html>

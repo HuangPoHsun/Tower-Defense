@@ -58,38 +58,46 @@ export const MAPS = {
   volcano: {
     colors: { grassBase: '#4b5548', grassAccent: '#394237', pathBase: '#78352a', pathStone: '#99473a', skyTop: '#451a12', skyBottom: '#fdba74', fog: 0xe6a87c },
     layout: [
-      [1, 1, 1, 1, 1, 1, 1, 1, 0, 0],
-      [0, 3, 4, 0, 3, 4, 0, 1, 3, 0],
-      [0, 1, 1, 1, 1, 1, 3, 1, 4, 0],
-      [3, 1, 4, 0, 3, 1, 4, 1, 0, 0],
-      [0, 1, 3, 4, 0, 1, 0, 1, 3, 0],
-      [0, 1, 0, 3, 4, 1, 1, 1, 4, 0],
-      [4, 1, 3, 0, 3, 4, 3, 0, 3, 0],
+      [1, 1, 1, 1, 1, 1, 1, 1, 1, 0],
+      [0, 3, 4, 1, 3, 4, 0, 3, 1, 0],
+      [0, 4, 3, 1, 4, 0, 3, 4, 1, 0],
+      [3, 0, 4, 1, 0, 3, 4, 0, 1, 0],
+      [0, 1, 1, 1, 3, 4, 0, 3, 1, 0],
+      [4, 1, 3, 0, 4, 0, 3, 4, 1, 0],
+      [0, 1, 4, 3, 0, 4, 0, 3, 1, 0],
+      [3, 1, 0, 4, 3, 0, 4, 0, 1, 0],
       [0, 1, 1, 1, 1, 1, 1, 1, 1, 0],
-      [0, 4, 3, 4, 0, 3, 4, 3, 1, 0],
       [0, 0, 4, 0, 3, 0, 4, 0, 1, 2],
     ],
     waypoints: [
-      [0, 0], [0, 7], [5, 7], [5, 5], [2, 5], [2, 1], [7, 1], [7, 8], [9, 8], [9, 9]
+      [0, 0], [0, 8], [8, 8], [9, 8], [9, 9]
+    ],
+    paths: [
+      [[0, 0], [0, 8], [8, 8], [9, 8], [9, 9]],
+      [[0, 0], [0, 3], [4, 3], [4, 1], [8, 1], [8, 8], [9, 8], [9, 9]],
     ],
   },
 };
 
-// Fix canyon spiral waypoints cleanly (outer right -> bottom -> inner loop -> center castle [5,3])
+// Twin-entrance canyon: Path 1 enters top-left [1,0], Path 2 enters bottom-right [8,9], converging on center castle [5,4]
 MAPS.canyon.layout = [
   [0, 3, 0, 4, 0, 3, 0, 4, 0, 0],
   [1, 1, 1, 1, 1, 1, 1, 1, 1, 0],
   [0, 4, 3, 0, 4, 3, 0, 4, 1, 0],
-  [0, 1, 1, 1, 1, 1, 1, 3, 1, 3],
-  [3, 1, 4, 0, 3, 4, 1, 4, 1, 0],
-  [0, 1, 3, 2, 1, 1, 1, 0, 1, 0],
-  [0, 1, 0, 4, 3, 4, 0, 3, 1, 4],
-  [4, 1, 3, 0, 4, 3, 4, 0, 1, 0],
-  [0, 1, 1, 1, 1, 1, 1, 1, 1, 0],
+  [0, 0, 3, 0, 1, 1, 1, 1, 1, 0],
+  [3, 0, 4, 0, 1, 4, 0, 3, 0, 0],
+  [0, 0, 3, 0, 2, 0, 0, 4, 0, 0],
+  [0, 1, 1, 1, 1, 4, 0, 3, 0, 4],
+  [4, 1, 3, 0, 4, 3, 4, 0, 0, 0],
+  [0, 1, 1, 1, 1, 1, 1, 1, 1, 1],
   [0, 4, 0, 3, 0, 0, 4, 3, 0, 0],
 ];
 MAPS.canyon.waypoints = [
-  [1, 0], [1, 8], [8, 8], [8, 1], [3, 1], [3, 6], [5, 6], [5, 3]
+  [1, 0], [1, 8], [3, 8], [3, 4], [5, 4],
+];
+MAPS.canyon.paths = [
+  [[1, 0], [1, 8], [3, 8], [3, 4], [5, 4]],
+  [[8, 9], [8, 1], [6, 1], [6, 4], [5, 4]],
 ];
 
 // Per-map sunlight mood (applied in loadMap)
@@ -100,6 +108,7 @@ const LIGHTS = {
 };
 
 export const PATH_WAYPOINTS = [...MAPS.grass.waypoints];
+export const ACTIVE_PATHS = [[...MAPS.grass.waypoints]];
 
 export function gridToWorld(row, col) {
   const offset = (GRID_SIZE * TILE_SIZE) / 2 - TILE_SIZE / 2;
@@ -282,6 +291,12 @@ export function createScene(container) {
     const layout = randomizeObstacles(cfg.layout);
     PATH_WAYPOINTS.length = 0;
     PATH_WAYPOINTS.push(...cfg.waypoints);
+    ACTIVE_PATHS.length = 0;
+    if (cfg.paths) {
+      for (const p of cfg.paths) ACTIVE_PATHS.push([...p]);
+    } else {
+      ACTIVE_PATHS.push([...cfg.waypoints]);
+    }
 
     const light = LIGHTS[mapId] || LIGHTS.grass;
     dirLight.color.setHex(light.dir);
@@ -402,22 +417,28 @@ export function createScene(container) {
       }
     }
 
-    if (cfg.waypoints && cfg.waypoints.length >= 2) {
-      const p0 = gridToWorld(cfg.waypoints[0][0], cfg.waypoints[0][1]);
-      const p1 = gridToWorld(cfg.waypoints[1][0], cfg.waypoints[1][1]);
-      const dx = p1.x - p0.x;
-      const dz = p1.z - p0.z;
-      const len = Math.hypot(dx, dz) || 1;
-      const nx = dx / len;
-      const nz = dz / len;
-      const { pad, arrow } = createSpawnIndicatorMesh();
-      pad.position.set(p0.x, 0.14, p0.z);
-      mapGroup.add(pad);
-      arrow.position.set(p0.x + nx * 0.18, 1.18, p0.z + nz * 0.18);
-      arrow.scale.set(1.45, 1.45, 1.45);
-      arrow.rotation.y = Math.atan2(nx, nz);
-      mapGroup.add(arrow);
-      ambient.addPulse(arrow, nx, nz);
+    const spawnedEntrances = new Set();
+    for (const path of ACTIVE_PATHS) {
+      if (path.length >= 2) {
+        const key = `${path[0][0]},${path[0][1]}`;
+        if (spawnedEntrances.has(key)) continue;
+        spawnedEntrances.add(key);
+        const p0 = gridToWorld(path[0][0], path[0][1]);
+        const p1 = gridToWorld(path[1][0], path[1][1]);
+        const dx = p1.x - p0.x;
+        const dz = p1.z - p0.z;
+        const len = Math.hypot(dx, dz) || 1;
+        const nx = dx / len;
+        const nz = dz / len;
+        const { pad, arrow } = createSpawnIndicatorMesh();
+        pad.position.set(p0.x, 0.14, p0.z);
+        mapGroup.add(pad);
+        arrow.position.set(p0.x + nx * 0.18, 1.18, p0.z + nz * 0.18);
+        arrow.scale.set(1.45, 1.45, 1.45);
+        arrow.rotation.y = Math.atan2(nx, nz);
+        mapGroup.add(arrow);
+        ambient.addPulse(arrow, nx, nz);
+      }
     }
 
     ambient.setMap(mapId, { layout, gridToWorld, tileSize: TILE_SIZE, pathMaterial: pathMat });

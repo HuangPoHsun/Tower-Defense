@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PATH_WAYPOINTS, gridToWorld } from './scene.js';
+import { ACTIVE_PATHS, gridToWorld } from './scene.js';
 import { sound } from './sound.js';
 import { createStoneTextures, createWoodTexture, createRoofTileTextures } from './textures.js';
 import { fx } from './fx.js';
@@ -150,12 +150,12 @@ export class PillarEffect {
 }
 
 export const TOWER_CONFIG = {
-  arrow:     { name: '弓箭塔', cost: 50,  hp: 120, range: 5.5, cooldown: 1.0,  damage: 22, color: 0xf59e0b, projColor: 0xfbbf24 },
-  magic:     { name: '魔法塔', cost: 80,  hp: 120, range: 4.8, cooldown: 1.86, damage: 40, splash: 2.2, color: 0x8b5cf6, projColor: 0xc084fc },
-  ice:       { name: '冰凍塔', cost: 70,  hp: 150, range: 4.5, cooldown: 1.57, damage: 14, slow: 0.5, color: 0x06b6d4, projColor: 0x67e8f9 },
-  fire:      { name: '火焰塔', cost: 90,  hp: 150, range: 4.2, cooldown: 0.64, damage: 18, color: 0xef4444, projColor: 0xf97316 },
-  lightning: { name: '雷電塔', cost: 100, hp: 120, range: 6.5, cooldown: 1.43, damage: 55, color: 0xeab308, projColor: 0xfef08a },
-  cannon:    { name: '砲彈塔', cost: 120, hp: 195, range: 5.0, cooldown: 2.57, damage: 70, splash: 2.8, color: 0x334155, projColor: 0xff6b35 },
+  arrow:     { name: '弓箭塔', cost: 50,  hp: 120, range: 5.5, cooldown: 1.0,  damage: 22, color: 0xf59e0b, projColor: 0xfbbf24, desc: '射程遠、攻速快 · 單體主力輸出' },
+  magic:     { name: '魔法塔', cost: 80,  hp: 120, range: 4.8, cooldown: 1.86, damage: 40, splash: 2.2, color: 0x8b5cf6, projColor: 0xc084fc, desc: '範圍魔法爆炸 · 同時擊傷多隻怪' },
+  ice:       { name: '冰凍塔', cost: 70,  hp: 150, range: 4.5, cooldown: 1.57, damage: 14, slow: 0.5, color: 0x06b6d4, projColor: 0x67e8f9, desc: '命中減速 50% · 熔岩怪免疫' },
+  fire:      { name: '火焰塔', cost: 90,  hp: 150, range: 4.2, cooldown: 0.64, damage: 18, color: 0xef4444, projColor: 0xf97316, desc: '高速連射 · 附帶持續燃燒傷害' },
+  lightning: { name: '雷電塔', cost: 100, hp: 120, range: 6.5, cooldown: 1.43, damage: 55, color: 0xeab308, projColor: 0xfef08a, desc: '超遠距瞬發閃電 · 專打高血量' },
+  cannon:    { name: '砲彈塔', cost: 120, hp: 195, range: 5.0, cooldown: 2.57, damage: 70, splash: 2.8, color: 0x334155, projColor: 0xff6b35, desc: '重砲大範圍濺射 · 剋制坦克群' },
 };
 
 // Balance knobs: upgrading must beat simply stacking more level-1 towers.
@@ -956,9 +956,10 @@ export class Projectile {
 }
 
 export class Enemy {
-  constructor(wave, scene, kind = 'normal') {
+  constructor(wave, scene, kind = 'normal', pathIndex = 0) {
     this.scene = scene;
     this.kind = kind;
+    this.path = ACTIVE_PATHS[pathIndex] || ACTIVE_PATHS[0];
     this.waypointIndex = 0;
 
     // Late waves ramp up faster than linearly (after wave 5 the extra term grows with the square).
@@ -1051,7 +1052,7 @@ export class Enemy {
       this.hpFill.rotation.x = -Math.PI / 4;
       this.mesh.add(this.hpFill);
 
-      const start = gridToWorld(PATH_WAYPOINTS[0][0], PATH_WAYPOINTS[0][1]);
+      const start = gridToWorld(this.path[0][0], this.path[0][1]);
       this.mesh.position.set(start.x, 0.15, start.z);
       this.addMarker();
       this.initTint();
@@ -1148,7 +1149,7 @@ export class Enemy {
     this.hpFill.rotation.x = -Math.PI / 4;
     this.mesh.add(this.hpFill);
 
-    const start = gridToWorld(PATH_WAYPOINTS[0][0], PATH_WAYPOINTS[0][1]);
+    const start = gridToWorld(this.path[0][0], this.path[0][1]);
     this.mesh.position.set(start.x, 0.15, start.z);
     this.addMarker();
     this.initTint();
@@ -1387,14 +1388,14 @@ export class Enemy {
     }
 
     const nextIdx = this.waypointIndex + 1;
-    if (nextIdx >= PATH_WAYPOINTS.length) {
+    if (nextIdx >= this.path.length) {
       this.reachedEnd = true;
       this.dead = true;
       this.dispose();
       return;
     }
 
-    const targetPos = gridToWorld(PATH_WAYPOINTS[nextIdx][0], PATH_WAYPOINTS[nextIdx][1]);
+    const targetPos = gridToWorld(this.path[nextIdx][0], this.path[nextIdx][1]);
     targetPos.y = 0.15;
     const dir = targetPos.clone().sub(this.mesh.position);
     const dist = dir.length();

@@ -1,9 +1,10 @@
 import { sound } from './sound.js';
 import { I } from './icons.js';
 import { progress } from './progress.js';
+import { engProgress } from './eng-progress.js';
 import { ENGLISH_BANK } from './english-bank.js';
 
-function speakEnglish(text) {
+export function speakEnglish(text) {
   if (!window.speechSynthesis) return;
   try {
     window.speechSynthesis.cancel();
@@ -406,6 +407,8 @@ export class MultiplicationQuiz {
       else { sk.wrong += 1; sk.streak = 0; }
       this.skill.set(ch.key, sk);
       progress.record(ch.a, ch.b, isCorrect);
+    } else if (ch.isEnglish && ch.word) {
+      engProgress.record(ch.word.en, ch.word.zh, this.engTopic, isCorrect);
     }
 
     const retry = ch.isMul ? this.retries.get(ch.key) : null;
