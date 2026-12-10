@@ -1090,7 +1090,9 @@ function animate(now) {
   }
 
   if (!state.gameOver) {
-    const simDt = (state.paused || state.skillPending) ? 0 : dt * state.speedMult;
+    // While a quiz is open the game drops back to 1x, so 2x speed doesn't rush kids answering.
+    const quizOpen = !quiz.modal.classList.contains('hidden');
+    const simDt = (state.paused || state.skillPending) ? 0 : dt * (quizOpen ? 1 : state.speedMult);
     if (simDt > 0 && state.skillCooldown > 0) {
       state.skillCooldown = Math.max(0, state.skillCooldown - simDt);
       updateSkillButton();
