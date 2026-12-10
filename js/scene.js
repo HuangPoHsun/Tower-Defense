@@ -165,7 +165,9 @@ export function createScene(container) {
   controls.enabled = true;
   controls.enableRotate = true;
   controls.enableZoom = true;
-  controls.enablePan = false;
+  controls.enablePan = true; // two-finger drag pans the map on touch (one finger still rotates)
+  controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+  controls.maxTargetRadius = 10; // keep the board from being panned off-screen
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.minPolarAngle = Math.PI / 7;
