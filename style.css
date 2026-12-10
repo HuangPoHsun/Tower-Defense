@@ -24,21 +24,27 @@ body {
   top: 0;
   left: 0;
   right: 0;
-  height: 44px;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 0 10px;
-  background: rgba(255, 255, 255, 0.88);
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 12px 6px;
+  background: rgba(255, 255, 255, 0.9);
   backdrop-filter: blur(8px);
   border-bottom: 2px solid rgba(17, 138, 178, 0.25);
   z-index: 10;
   white-space: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
-#hud-top::-webkit-scrollbar { display: none; }
+
+.hud-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.hud-row-controls {
+  gap: 8px;
+}
 
 .hud-stat {
   display: inline-flex;
@@ -110,13 +116,12 @@ body {
 }
 
 @media (max-width: 680px) {
-  .hud-stat .hud-label { display: none; }
-  .hud-btn.hud-btn-label { padding: 0 7px; font-size: 11px; height: 28px; }
+  .hud-btn.hud-btn-label { padding: 0 9px; font-size: 12px; height: 28px; }
 }
 
 .tower-trait-tip {
   position: fixed;
-  bottom: 90px;
+  bottom: 108px;
   left: 12px;
   z-index: 9;
   background: rgba(15, 23, 42, 0.86);
@@ -138,7 +143,7 @@ body {
 
 .wave-preview-tip {
   position: fixed;
-  bottom: 90px;
+  bottom: 108px;
   right: 12px;
   z-index: 9;
   background: rgba(255, 251, 235, 0.94);
@@ -298,7 +303,7 @@ body {
 
 .toast {
   position: fixed;
-  top: 54px;
+  top: 84px;
   left: 50%;
   transform: translateX(-50%);
   background: rgba(15, 23, 42, 0.88);
@@ -906,11 +911,14 @@ body {
 /* Mobile Responsive (< 600px only) */
 @media (max-width: 600px) {
   #hud-top {
-    height: 38px;
-    padding: 0 8px;
+    padding: 4px 8px 5px;
+    gap: 4px;
   }
-  .hud-stat { font-size: 14px; }
+  .hud-row-stats { gap: 12px; }
+  .hud-row-controls { gap: 6px; }
+  .hud-stat { font-size: 14px; gap: 3px; }
   .hud-btn { width: 28px; height: 28px; font-size: 15px; }
+  .hud-btn.hud-btn-label { padding: 0 9px; font-size: 12px; height: 26px; }
 
   #hud-bottom {
     flex-direction: column;
@@ -923,13 +931,11 @@ body {
     grid-template-columns: repeat(6, 1fr);
     gap: 3px;
   }
-  /* Phones: icons + numbers only in the top bar, no tower names in the dock */
-  .hud-stat .hud-label { display: none; }
-  .hud-stat { gap: 3px; }
+  /* Phones: no tower names in the dock (keep top-bar labels since row 1 has plenty of room) */
   .t-name { display: none; }
   /* Compact upgrade panel: title row + one row of buttons, so it covers less of the board */
   .upgrade-panel {
-    bottom: 96px; padding: 6px 8px; gap: 4px;
+    bottom: 108px; padding: 6px 8px; gap: 4px;
     flex-direction: column; align-items: stretch; width: min(96vw, 380px);
   }
   .upgrade-info { flex-direction: row; justify-content: space-between; align-items: baseline; }
@@ -1179,7 +1185,7 @@ body {
 /* Audio panel */
 .audio-panel {
   position: fixed;
-  top: 52px;
+  top: 82px;
   right: 8px;
   z-index: 30;
   width: 220px;

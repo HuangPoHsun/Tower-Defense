@@ -147,7 +147,6 @@ const projectiles = [];
 const livesEl = document.getElementById('lives-val');
 const goldEl = document.getElementById('gold-val');
 const waveEl = document.getElementById('wave-val');
-const correctEl = document.getElementById('correct-val');
 const btnNextWave = document.getElementById('btn-next-wave');
 const btnMathBoost = document.getElementById('btn-math-boost');
 const btnSpeed = document.getElementById('btn-speed');
@@ -390,7 +389,6 @@ function updateHUD() {
   livesEl.parentElement.classList.toggle('danger', state.lives > 0 && state.lives <= 3);
   setNum(goldEl, state.gold);
   waveEl.textContent = Math.max(1, state.wave);
-  setNum(correctEl, state.correctCount);
   btnNextWave.disabled = state.waveActive || state.gameOver;
   updateWaveButton();
   updateSkillButton();

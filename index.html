@@ -17,17 +17,20 @@
 <body>
   <div id="game-container"></div>
 
-  <!-- Top HUD -->
+  <!-- Top HUD (2-Row: Stats + Controls) -->
   <div id="hud-top">
-    <div class="hud-stat lives" title="城堡生命"><span data-icon="heart"></span> <span class="hud-label">生命</span> <span id="lives-val">10</span></div>
-    <div class="hud-stat gold" title="金幣"><span data-icon="coin"></span> <span class="hud-label">金幣</span> <span id="gold-val">120</span></div>
-    <div class="hud-stat wave" title="波數"><span data-icon="wave"></span> <span class="hud-label">波數</span> <span id="wave-val">1</span>/<span id="max-wave-val">10</span></div>
-    <div class="hud-stat score" title="答對題數"><span data-icon="star"></span> <span class="hud-label">答對</span> <span id="correct-val">0</span></div>
-    <button id="btn-speed" class="hud-btn hud-btn-label" title="切換遊戲速度">⏩ 1x</button>
-    <button id="btn-pause" class="hud-btn hud-btn-label" title="暫停 / 繼續">⏸ 暫停</button>
-    <button id="btn-reset-cam" class="hud-btn hud-btn-label" title="重設視角">🎥 重設視角</button>
-    <button id="btn-quality" class="hud-btn" title="畫質"><span data-icon="sparkles"></span></button>
-    <button id="btn-sound" class="hud-btn" title="音樂與音效"><span data-icon="volume"></span></button>
+    <div class="hud-row hud-row-stats">
+      <div class="hud-stat lives" title="城堡生命"><span data-icon="heart"></span> <span class="hud-label">生命</span> <span id="lives-val">10</span></div>
+      <div class="hud-stat gold" title="金幣"><span data-icon="coin"></span> <span class="hud-label">金幣</span> <span id="gold-val">120</span></div>
+      <div class="hud-stat wave" title="波數"><span data-icon="wave"></span> <span class="hud-label">波數</span> <span id="wave-val">1</span>/<span id="max-wave-val">10</span></div>
+    </div>
+    <div class="hud-row hud-row-controls">
+      <button id="btn-speed" class="hud-btn hud-btn-label" title="切換遊戲速度">⏩ 1x</button>
+      <button id="btn-pause" class="hud-btn hud-btn-label" title="暫停 / 繼續">⏸ 暫停</button>
+      <button id="btn-reset-cam" class="hud-btn hud-btn-label" title="重設視角">🎥 重設視角</button>
+      <button id="btn-quality" class="hud-btn" title="畫質"><span data-icon="sparkles"></span></button>
+      <button id="btn-sound" class="hud-btn" title="音樂與音效"><span data-icon="volume"></span></button>
+    </div>
   </div>
 
   <!-- Floating Toast Message -->
