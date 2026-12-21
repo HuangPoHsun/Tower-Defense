@@ -3,7 +3,7 @@ import { ACTIVE_PATHS, gridToWorld } from './scene.js';
 import { sound } from './sound.js';
 import { createStoneTextures, createWoodTexture, createRoofTileTextures } from './textures.js';
 import { fx } from './fx.js';
-import { cloneModel, cloneNormalizedTower, tintModel, tintSkeletonOutfit, createModelMixer, findClip, equipSkeletonWeapons, disposeObject } from './models.js';
+import { cloneModel, cloneNormalizedTower, tintModel, tintSkeletonOutfit, createModelMixer, findClip, equipSkeletonWeapons, equipAllyWeapons, disposeObject } from './models.js';
 
 const towerStoneTex = createStoneTextures('#8b939c');
 const towerWoodTex = createWoodTexture('#6b4423');
@@ -1086,6 +1086,8 @@ export class Enemy {
     this.slowFactor = 1;
     this.rallyT = 0;
     this.towerAtkT = 1.14;
+    this.allyAtkT = 0.6;
+    this.blockedBy = null;
     this.dead = false;
     this.reachedEnd = false;
 
@@ -1477,7 +1479,7 @@ export class Enemy {
     target.takeDamage(cfg.dmg);
   }
 
-  update(dt, enemies, towers) {
+  update(dt, enemies, towers, allies) {
     if (this.dead) return;
     this.updateTint(dt);
     if (this.immuneT > 0) this.immuneT -= dt;
@@ -1511,6 +1513,43 @@ export class Enemy {
       if (this.slowTimer <= 0) this.slowFactor = 1;
     }
 
+    // Check if an allied melee troop is engaging/blocking this enemy
+    let blocker = null;
+    if (allies && allies.length > 0) {
+      let bestD2 = 1.65 * 1.65;
+      for (const a of allies) {
+        if (a.dead || a.kind === 'archer') continue;
+        const d2 = a.mesh.position.distanceToSquared(this.mesh.position);
+        if (d2 <= bestD2) {
+          bestD2 = d2;
+          blocker = a;
+        }
+      }
+    }
+    this.blockedBy = blocker;
+
+    if (blocker) {
+      if (this.modelMesh) {
+        this.modelMesh.rotation.y = Math.atan2(
+          blocker.mesh.position.x - this.mesh.position.x,
+          blocker.mesh.position.z - this.mesh.position.z
+        );
+      }
+      this.allyAtkT -= dt * this.slowFactor;
+      if (this.allyAtkT <= 0) {
+        const atkDmg =
+          this.kind === 'boss' ? 36 :
+          this.kind === 'molten' ? 24 :
+          this.kind === 'tank' ? 18 :
+          this.kind === 'runner' ? 11 :
+          this.kind === 'healer' ? 8 : 13;
+        this.allyAtkT = this.kind === 'runner' ? 0.9 : 1.15;
+        this.playAction('attack', blocker.mesh.position);
+        blocker.takeDamage(atkDmg);
+      }
+      if (this.kind !== 'boss') return;
+    }
+
     const nextIdx = this.waypointIndex + 1;
     if (nextIdx >= this.path.length) {
       this.reachedEnd = true;
@@ -1523,7 +1562,8 @@ export class Enemy {
     targetPos.y = 0.15;
     const dir = targetPos.clone().sub(this.mesh.position);
     const dist = dir.length();
-    const step = this.baseSpeed * this.slowFactor * (this.rallyT > 0 ? RALLY_BOOST : 1) * dt;
+    const blockMult = blocker && this.kind === 'boss' ? 0.35 : 1;
+    const step = this.baseSpeed * this.slowFactor * (this.rallyT > 0 ? RALLY_BOOST : 1) * blockMult * dt;
 
     if (dist <= step) {
       this.mesh.position.copy(targetPos);
@@ -1540,6 +1580,371 @@ export class Enemy {
     if (!this.mixer) {
       const hop = Math.abs(Math.sin(performance.now() * 0.008 * this.baseSpeed)) * 0.16;
       this.mesh.position.y = 0.15 + hop;
+    }
+  }
+}
+
+export const TROOP_CONFIG = {
+  infantry: {
+    name: '步兵',
+    cost: 40,
+    hp: 140,
+    damage: 16,
+    cooldown: 1.0,
+    range: 1.35,
+    speed: 2.1,
+    modelKey: 'ally_knight',
+    scale: 0.62,
+    ringColor: 0x38bdf8,
+    atkClip: '1H_Melee_Attack_Chop',
+    desc: '便宜耐打 · 攔截小怪守前線',
+  },
+  archer: {
+    name: '弓兵',
+    cost: 65,
+    hp: 85,
+    damage: 24,
+    cooldown: 1.15,
+    range: 4.8,
+    speed: 2.0,
+    modelKey: 'ally_rogue',
+    scale: 0.6,
+    ringColor: 0x22d3ee,
+    atkClip: '2H_Ranged_Shoot',
+    desc: '遠程射擊 · 後排安全輸出',
+  },
+  knight: {
+    name: '騎士',
+    cost: 120,
+    hp: 320,
+    damage: 42,
+    cooldown: 1.1,
+    range: 1.55,
+    speed: 2.4,
+    modelKey: 'ally_knight',
+    scale: 0.76,
+    ringColor: 0xfacc15,
+    atkClip: '2H_Melee_Attack_Slice',
+    desc: '高血高攻 · 強力反推與抗 Boss',
+  },
+};
+
+class AllyProjectile {
+  constructor(from, target, damage, scene) {
+    this.target = target;
+    this.damage = damage;
+    this.scene = scene;
+    this.dead = false;
+    this.speed = 18;
+    const vis = getProjVisual('arrow', 0x38bdf8);
+    this.mesh = new THREE.Mesh(
+      vis.geo,
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+    );
+    this.mesh.position.copy(from);
+    this.lastPos = target.mesh.position.clone();
+    this.lastPos.y += 0.75;
+    scene.add(this.mesh);
+  }
+
+  update(dt) {
+    if (this.dead) return;
+    if (this.target && !this.target.dead) {
+      this.lastPos.copy(this.target.mesh.position);
+      this.lastPos.y += 0.75;
+    }
+    const dir = this.lastPos.clone().sub(this.mesh.position);
+    const dist = dir.length();
+    const step = this.speed * dt;
+    if (dist <= step + 0.15) {
+      this.dead = true;
+      this.scene.remove(this.mesh);
+      this.mesh.material.dispose();
+      if (this.target && !this.target.dead) {
+        fx.burst(this.lastPos, { count: 4, color: 0x38bdf8, speed: 2.2, size: 0.1, life: 0.25, gravity: 3 });
+        this.target.takeDamage(this.damage);
+      }
+      return;
+    }
+    dir.normalize();
+    this.mesh.position.addScaledVector(dir, step);
+    this.mesh.lookAt(this.lastPos);
+  }
+}
+
+export class AllyTroop {
+  constructor(kind, scene, path) {
+    const cfg = TROOP_CONFIG[kind] || TROOP_CONFIG.infantry;
+    this.kind = kind;
+    this.cfg = cfg;
+    this.scene = scene;
+    // Reverse the enemy path so troops march from castle toward the enemy spawn
+    this.path = path ? [...path].reverse() : [...ACTIVE_PATHS[0]].reverse();
+    this.waypointIndex = 0;
+
+    this.maxHp = cfg.hp;
+    this.hp = cfg.hp;
+    this.damage = cfg.damage;
+    this.range = cfg.range;
+    this.cooldown = cfg.cooldown;
+    this.baseSpeed = cfg.speed;
+    this.atkTimer = 0.2;
+    this.actionT = 0;
+    this.dead = false;
+    this.disposed = false;
+    this.flashT = 0;
+
+    this.mesh = new THREE.Group();
+    this.modelKey = cfg.modelKey;
+    const glb = cloneModel(cfg.modelKey, cfg.scale * ENEMY_SCALE);
+    if (glb) {
+      equipAllyWeapons(glb, kind);
+      if (kind === 'infantry') tintSkeletonOutfit(glb, 0xbae6fd, 0x0284c7, 0.14);
+      else if (kind === 'archer') tintSkeletonOutfit(glb, 0xa5f3fc, 0x0891b2, 0.16);
+      else if (kind === 'knight') tintSkeletonOutfit(glb, 0xfde047, 0xb45309, 0.28);
+      glb.position.y = 0.05;
+      glb.rotation.order = 'YXZ';
+      this.modelMesh = glb;
+      this.mixer = createModelMixer(cfg.modelKey, glb, ['Running_A', 'Walking_A', 'Idle']);
+      this.mesh.add(glb);
+    } else {
+      const fallback = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.28, 0.34, 0.9, 8),
+        new THREE.MeshStandardMaterial({ color: cfg.ringColor })
+      );
+      fallback.position.y = 0.45;
+      this.modelMesh = fallback;
+      this.mesh.add(fallback);
+    }
+
+    // Blue/gold ground ring to clearly distinguish friendly troops from enemies
+    const rScale = kind === 'knight' ? 1.45 : 1.15;
+    this.baseRingColor = cfg.ringColor;
+    this.fever = false;
+    this.ringMat = new THREE.MeshBasicMaterial({ color: cfg.ringColor, transparent: true, opacity: 0.95, depthWrite: false });
+    this.discMat = new THREE.MeshBasicMaterial({ color: cfg.ringColor, transparent: true, opacity: 0.26, depthWrite: false });
+    const ring = new THREE.Mesh(ENEMY_RING_GEO, this.ringMat);
+    const disc = new THREE.Mesh(ENEMY_DISC_GEO, this.discMat);
+    ring.position.y = 0.03;
+    disc.position.y = 0.025;
+    const marker = new THREE.Group();
+    marker.add(disc, ring);
+    marker.scale.setScalar(rScale);
+    this.markerBase = rScale;
+    this.marker = marker;
+    this.mesh.add(marker);
+
+    // HP bar
+    const barWidth = (kind === 'knight' ? 1.25 : 0.95) * 1.1;
+    const barY = (kind === 'knight' ? 2.0 : 1.65) * ENEMY_SCALE * 0.95;
+    this.barHalfWidth = (barWidth - 0.04) / 2;
+    this.hpBg = new THREE.Mesh(
+      new THREE.PlaneGeometry(barWidth, 0.13),
+      new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide })
+    );
+    this.hpBg.position.y = barY;
+    this.hpBg.rotation.x = -Math.PI / 4;
+    this.mesh.add(this.hpBg);
+
+    this.hpFill = new THREE.Mesh(
+      new THREE.PlaneGeometry(barWidth - 0.04, 0.09),
+      new THREE.MeshBasicMaterial({ color: kind === 'knight' ? 0xfacc15 : 0x38bdf8, side: THREE.DoubleSide })
+    );
+    this.hpFill.position.y = barY;
+    this.hpFill.position.z = 0.01;
+    this.hpFill.rotation.x = -Math.PI / 4;
+    this.mesh.add(this.hpFill);
+
+    // Floating golden crown marker for Knight so it stands out from Infantry
+    if (kind === 'knight') {
+      const crown = new THREE.Mesh(STAR_GEO, STAR_MAT);
+      crown.position.y = barY + 0.28;
+      crown.scale.setScalar(1.35);
+      this.crown = crown;
+      this.mesh.add(crown);
+    }
+
+    this.initTint();
+
+    const start = gridToWorld(this.path[0][0], this.path[0][1]);
+    // Slight spawn scatter so multiple troops don't stack on top of each other
+    const spread = (Math.random() - 0.5) * 0.45;
+    this.mesh.position.set(start.x + spread, 0.15, start.z + spread);
+    scene.add(this.mesh);
+    fx.burst(new THREE.Vector3(start.x, 0.6, start.z), { count: 8, color: cfg.ringColor, speed: 2.5, size: 0.14, life: 0.4, gravity: 2 });
+  }
+
+  initTint() {
+    this.tints = [];
+    if (!this.modelMesh) return;
+    this.modelMesh.traverse((o) => {
+      if (o.isMesh && o.material && o.material.color && o.material.emissive) {
+        if (!o.material.userData.shared) {
+          this.tints.push({
+            m: o.material,
+            c: o.material.color.clone(),
+            e: o.material.emissive.clone(),
+            i: o.material.emissiveIntensity,
+          });
+        }
+      }
+    });
+  }
+
+  setFever(active) {
+    if (this.fever === active) return;
+    this.fever = active;
+    if (this.ringMat && this.discMat) {
+      const col = active ? 0xfde047 : this.baseRingColor;
+      this.ringMat.color.setHex(col);
+      this.discMat.color.setHex(col);
+      this.discMat.opacity = active ? 0.42 : 0.26;
+    }
+  }
+
+  takeDamage(amount) {
+    if (this.dead) return;
+    this.hp -= amount;
+    this.flashT = 0.12;
+    for (const t of this.tints) {
+      t.m.emissive.setHex(0xffffff);
+      t.m.emissiveIntensity = 0.9;
+    }
+    const ratio = Math.max(0, this.hp / this.maxHp);
+    this.hpFill.scale.x = Math.max(0.001, ratio);
+    this.hpFill.position.x = -(1 - ratio) * this.barHalfWidth;
+    if (this.hp <= 0) {
+      this.dead = true;
+      if (this.crown) this.crown.visible = false;
+      effects.push(new EnemyCorpse(this));
+    }
+  }
+
+  playAttack(targetPos) {
+    if (this.modelMesh && targetPos) {
+      this.modelMesh.rotation.y = Math.atan2(
+        targetPos.x - this.mesh.position.x,
+        targetPos.z - this.mesh.position.z
+      );
+    }
+    const clip = this.mixer && findClip(this.modelKey, [this.cfg.atkClip]);
+    if (clip) {
+      const a = this.mixer.clipAction(clip);
+      a.reset();
+      a.setLoop(THREE.LoopOnce, 1);
+      a.clampWhenFinished = false;
+      a.setEffectiveWeight(1);
+      a.fadeIn(0.06);
+      a.play();
+      this.actionT = Math.min(clip.duration, 0.55);
+      if (this.mixer.baseAction) this.mixer.baseAction.setEffectiveWeight(0.15);
+    } else {
+      this.actionT = 0.25;
+    }
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.scene.remove(this.mesh);
+    if (this.mixer) {
+      this.mixer.stopAllAction();
+      this.mixer.uncacheRoot(this.modelMesh);
+      this.mixer = null;
+    }
+    disposeObject(this.mesh);
+  }
+
+  update(dt, enemies) {
+    if (this.dead) return;
+    if (this.flashT > 0) {
+      this.flashT -= dt;
+      if (this.flashT <= 0) {
+        for (const t of this.tints) {
+          t.m.color.copy(t.c);
+          t.m.emissive.copy(t.e);
+          t.m.emissiveIntensity = t.i;
+        }
+      }
+    }
+    if (this.crown) {
+      this.crown.rotation.y += dt * 2.5;
+    }
+    if (this.fever && this.marker) {
+      const pulse = 1 + 0.1 * Math.sin(performance.now() * 0.012);
+      this.marker.scale.setScalar(this.markerBase * pulse);
+    } else if (this.marker) {
+      this.marker.scale.setScalar(this.markerBase);
+    }
+    if (this.mixer) this.mixer.update(dt);
+    if (this.actionT > 0) {
+      this.actionT -= dt;
+      if (this.actionT <= 0 && this.mixer && this.mixer.baseAction) {
+        this.mixer.baseAction.setEffectiveWeight(1);
+      }
+    }
+    if (this.atkTimer > 0) this.atkTimer -= dt;
+
+    // Look for nearest enemy in attack range
+    let target = null;
+    if (enemies && enemies.length > 0) {
+      let bestD2 = this.range * this.range;
+      for (const e of enemies) {
+        if (e.dead) continue;
+        const d2 = e.mesh.position.distanceToSquared(this.mesh.position);
+        if (d2 <= bestD2) {
+          bestD2 = d2;
+          target = e;
+        }
+      }
+    }
+
+    if (target) {
+      if (this.modelMesh) {
+        this.modelMesh.rotation.y = Math.atan2(
+          target.mesh.position.x - this.mesh.position.x,
+          target.mesh.position.z - this.mesh.position.z
+        );
+      }
+      if (this.atkTimer <= 0) {
+        this.atkTimer = this.cooldown;
+        this.playAttack(target.mesh.position);
+        if (this.kind === 'archer') {
+          _boltFrom.copy(this.mesh.position);
+          _boltFrom.y += 1.0;
+          effects.push(new AllyProjectile(_boltFrom, target, this.damage, this.scene));
+        } else {
+          _sparkPos.copy(target.mesh.position);
+          _sparkPos.y += 0.75;
+          fx.burst(_sparkPos, { count: 5, color: this.cfg.ringColor, speed: 2.5, size: 0.12, life: 0.3, gravity: 4 });
+          target.takeDamage(this.damage);
+        }
+      }
+      return; // Hold ground while fighting
+    }
+
+    // Otherwise march along reversed path toward the enemy spawn
+    const nextIdx = this.waypointIndex + 1;
+    if (nextIdx >= this.path.length) {
+      // Guard the enemy spawn entrance until an enemy appears or troop dies
+      return;
+    }
+
+    const targetPos = gridToWorld(this.path[nextIdx][0], this.path[nextIdx][1]);
+    targetPos.y = 0.15;
+    const dir = targetPos.clone().sub(this.mesh.position);
+    const dist = dir.length();
+    const step = this.baseSpeed * dt;
+
+    if (dist <= step) {
+      this.mesh.position.copy(targetPos);
+      this.waypointIndex = nextIdx;
+    } else {
+      dir.normalize();
+      this.mesh.position.addScaledVector(dir, step);
+      if (this.modelMesh) {
+        this.modelMesh.rotation.y = Math.atan2(dir.x, dir.z);
+      }
     }
   }
 }

@@ -159,6 +159,8 @@ export function createWorld(scene) {
   function setCastle(model, pos, mapGroup) {
     let flag = null;
     let flagBase = null;
+    let arrow = null;
+    let arrowBaseY = 4.92;
     if (model && model.userData.isGlbCastle) {
       // The model is ~4 units tall in its own space; the flag lives in that space.
       const top = 3.98;
@@ -175,8 +177,28 @@ export function createWorld(scene) {
       flag.position.set(0.03, top + 0.62, 0);
       flagBase = Float32Array.from(flagGeo.attributes.position.array);
       model.add(pole, flag);
+
+      // Golden downward-pointing bobbing arrow to hint that the castle is clickable
+      arrow = new THREE.Group();
+      const arrowMat = new THREE.MeshStandardMaterial({
+        color: 0xfbbf24,
+        emissive: 0xd97706,
+        emissiveIntensity: 0.45,
+        metalness: 0.35,
+        roughness: 0.28,
+      });
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.58, 8), arrowMat);
+      cone.rotation.x = Math.PI; // point downward
+      cone.position.y = 0.29;
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.6, 8), arrowMat);
+      shaft.position.y = 0.88;
+      cone.castShadow = false;
+      shaft.castShadow = false;
+      arrow.add(cone, shaft);
+      arrow.position.set(0, arrowBaseY, 0);
+      model.add(arrow);
     }
-    castle = { model, basePos: model ? model.position.clone() : null, flag, flagBase, hit: 0 };
+    castle = { model, basePos: model ? model.position.clone() : null, flag, flagBase, arrow, arrowBaseY, hit: 0 };
   }
 
   function castleHit() {
@@ -206,7 +228,15 @@ export function createWorld(scene) {
       }
       pos.needsUpdate = true;
     }
+    if (castle.arrow) {
+      castle.arrow.position.y = castle.arrowBaseY + Math.sin(time * 4.2) * 0.28;
+      castle.arrow.rotation.y = time * 1.4;
+    }
   }
 
-  return { setMap, setCastle, castleHit, update };
+  function getCastle() {
+    return castle ? castle.model : null;
+  }
+
+  return { setMap, setCastle, getCastle, castleHit, update };
 }

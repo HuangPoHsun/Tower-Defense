@@ -21,7 +21,9 @@ import sys
 KEEP = [
     'Idle', 'Walking_A', 'Running_A',   # movement (createModelMixer)
     'Death_A',                          # DEATH_CLIPS
-    '1H_Melee_Attack_Chop',             # molten attack
+    '1H_Melee_Attack_Chop',             # molten & infantry attack
+    '2H_Melee_Attack_Slice',            # knight attack
+    '2H_Ranged_Shoot',                  # archer attack
     'Spellcast_Shoot',                  # healer cast
 ]
 DEFAULT_FILES = ['Barbarian.glb', 'Mage.glb', 'Rogue_Hooded.glb']

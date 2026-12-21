@@ -31,6 +31,8 @@ const MODEL_FILES = {
   enemy_rally: 'assets/kaykit/enemies/Rogue_Hooded.glb',
   enemy_molten: 'assets/kaykit/enemies/Barbarian.glb',
   enemy_boss: 'assets/kaykit/enemies/Skeleton_Mage.glb',
+  ally_knight: 'assets/kaykit/allies/Knight.glb',
+  ally_rogue: 'assets/kaykit/allies/Rogue.glb',
   weapon_blade: 'assets/kaykit/weapons/Skeleton_Blade.gltf',
   weapon_crossbow: 'assets/kaykit/weapons/Skeleton_Crossbow.gltf',
   weapon_axe: 'assets/kaykit/weapons/Skeleton_Axe.gltf',
@@ -241,4 +243,18 @@ export function equipSkeletonWeapons(root, kind) {
       leftHand.add(shield);
     }
   }
+}
+
+export function equipAllyWeapons(root, kind) {
+  if (!root) return;
+  const hideMap = {
+    infantry: ['1H_Sword_Offhand', '2H_Sword', 'Badge_Shield', 'Rectangle_Shield', 'Spike_Shield', 'Knight_Cape'],
+    archer:   ['1H_Crossbow', 'Knife', 'Knife_Offhand', 'Throwable'],
+    knight:   ['1H_Sword', '1H_Sword_Offhand', 'Rectangle_Shield', 'Round_Shield', 'Spike_Shield'],
+  };
+  const toHide = hideMap[kind];
+  if (!toHide) return;
+  root.traverse((obj) => {
+    if (toHide.includes(obj.name)) obj.visible = false;
+  });
 }

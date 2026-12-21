@@ -301,6 +301,23 @@ body {
 .upg-btn.hidden,
 .toast.hidden { display: none; }
 
+.castle-panel {
+  border-color: #2563eb;
+}
+
+.upg-btn.troop-btn {
+  background: linear-gradient(180deg, #3b82f6, #1d4ed8);
+  color: #fff;
+  box-shadow: 0 3px 0 #1e3a8a;
+}
+
+.upg-btn.troop-btn:disabled {
+  background: #cbd5e1;
+  color: #64748b;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
 .toast {
   position: fixed;
   top: 84px;

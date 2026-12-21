@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createScene, ACTIVE_PATHS } from './scene.js';
-import { Tower, Enemy, TOWER_CONFIG, effects, HitEffect } from './entities.js?v=4';
+import { Tower, Enemy, AllyTroop, TROOP_CONFIG, TOWER_CONFIG, effects, HitEffect } from './entities.js?v=6';
 import { MultiplicationQuiz, speakEnglish } from './quiz.js';
 import { sound } from './sound.js';
 import { preloadModels, disposeObject } from './models.js';
@@ -139,9 +139,12 @@ const state = {
 
 const MAX_TOWERS = 15; // stacking endless level-1 towers must not beat upgrading
 const MAX_GOLD = 9999;
+const MAX_ALLIES = 16;
 const towers = [];
 const enemies = [];
+const allies = [];
 const projectiles = [];
+let allyPathIdx = 0;
 
 // UI Elements
 const livesEl = document.getElementById('lives-val');
@@ -169,7 +172,7 @@ function getNextWavePreview(nextWave) {
 
 function updateTowerTraitTip(type = state.selectedTower) {
   if (!towerTraitTip) return;
-  if (selectedPlacedTower) {
+  if (selectedPlacedTower || (castlePanel && !castlePanel.classList.contains('hidden'))) {
     towerTraitTip.classList.add('hidden');
     return;
   }
@@ -207,6 +210,78 @@ function showToast(msg, duration = 2200) {
 
 // Upgrade Panel Elements
 const upgradePanel = document.getElementById('upgrade-panel');
+const castlePanel = document.getElementById('castle-panel');
+const castleTroopCount = document.getElementById('castle-troop-count');
+const btnCastleClose = document.getElementById('btn-castle-close');
+const troopBtns = document.querySelectorAll('.troop-btn');
+
+function refreshCastlePanel() {
+  if (!castlePanel || castlePanel.classList.contains('hidden')) return;
+  castleTroopCount.textContent = `場上 ${allies.length} / ${MAX_ALLIES}`;
+  troopBtns.forEach((btn) => {
+    const cfg = TROOP_CONFIG[btn.dataset.troop];
+    btn.disabled = !cfg || state.gold < cfg.cost || allies.length >= MAX_ALLIES || state.gameOver;
+  });
+}
+
+function closeCastlePanel() {
+  if (castlePanel) castlePanel.classList.add('hidden');
+  updateTowerTraitTip();
+}
+
+function openCastlePanel() {
+  if (!state.gameStarted || state.gameOver) return;
+  selectPlacedTower(null);
+  clearPendingBuild();
+  castlePanel.classList.remove('hidden');
+  updateTowerTraitTip();
+  refreshCastlePanel();
+}
+
+function pickAllyPath() {
+  if (ACTIVE_PATHS.length <= 1) return ACTIVE_PATHS[0];
+  // Prefer the path with the closest live enemy to the castle, otherwise round-robin
+  const counts = ACTIVE_PATHS.map(() => 0);
+  for (const e of enemies) {
+    if (e.dead) continue;
+    const idx = ACTIVE_PATHS.indexOf(e.path);
+    if (idx >= 0) counts[idx] += 1;
+  }
+  let best = -1;
+  let bestCount = 0;
+  counts.forEach((c, i) => {
+    if (c > bestCount) { bestCount = c; best = i; }
+  });
+  if (best >= 0) return ACTIVE_PATHS[best];
+  const p = ACTIVE_PATHS[allyPathIdx % ACTIVE_PATHS.length];
+  allyPathIdx += 1;
+  return p;
+}
+
+function deployTroop(kind) {
+  const cfg = TROOP_CONFIG[kind];
+  if (!cfg || !state.gameStarted || state.gameOver) return;
+  if (allies.length >= MAX_ALLIES) {
+    showToast(`場上士兵已達上限 (${MAX_ALLIES})！`, 1500);
+    return;
+  }
+  if (state.gold < cfg.cost) {
+    showToast(`金幣不足！需要 ${cfg.cost} 金幣`, 1500);
+    return;
+  }
+  state.gold -= cfg.cost;
+  const troop = new AllyTroop(kind, scene, pickAllyPath());
+  allies.push(troop);
+  sound.playBuild();
+  updateHUD();
+  refreshCastlePanel();
+  showToast(`派出 ${cfg.name}！`, 1200);
+}
+
+troopBtns.forEach((btn) => {
+  btn.addEventListener('click', () => deployTroop(btn.dataset.troop));
+});
+if (btnCastleClose) btnCastleClose.addEventListener('click', closeCastlePanel);
 const upgTitle = document.getElementById('upg-title');
 const upgStats = document.getElementById('upg-stats');
 const btnUpgRepairGold = document.getElementById('btn-upg-repair-gold');
@@ -225,6 +300,7 @@ function selectPlacedTower(tower) {
     updateWavePreviewTip();
     return;
   }
+  closeCastlePanel();
   const lvLabel = tower.level >= tower.maxLevel ? 'Lv.MAX' : `Lv.${tower.level}`;
   const tint = `#${tower.baseConfig.color.toString(16).padStart(6, '0')}`;
   upgTitle.innerHTML = `<span class="ic-wrap" style="color:${tint}">${I('tower')}</span> ${tower.baseConfig.name} ${lvLabel}`;
@@ -398,6 +474,7 @@ function updateHUD() {
     const cost = TOWER_CONFIG[btn.dataset.type].cost;
     btn.classList.toggle('unaffordable', state.gold < cost);
   });
+  refreshCastlePanel();
   if (selectedPlacedTower) selectPlacedTower(selectedPlacedTower);
 }
 
@@ -846,13 +923,27 @@ window.addEventListener('pointermove', (e) => {
 });
 
 window.addEventListener('click', (e) => {
-  if (e.target.closest('button') || e.target.closest('.modal') || e.target.closest('#upgrade-panel') || state.gameOver) return;
+  if (e.target.closest('button') || e.target.closest('.modal') || e.target.closest('#upgrade-panel') || e.target.closest('#castle-panel') || state.gameOver) return;
   if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 8) return;
+
+  // Check if player clicked the castle to open the troop deploy panel
+  const castleModel = world.getCastle();
+  if (castleModel && state.gameStarted) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+    if (raycaster.intersectObject(castleModel, true).length > 0) {
+      openCastlePanel();
+      return;
+    }
+  }
 
   const isTouch = lastPointerType === 'touch';
   const targetTile = getTileFromPointer(e.clientX, e.clientY);
   if (!targetTile) {
     selectPlacedTower(null);
+    closeCastlePanel();
     clearPendingBuild();
     return;
   }
@@ -1062,6 +1153,7 @@ function updateFireworks(dt) {
 
 function showEndModal(victory) {
   state.gameOver = true;
+  closeCastlePanel();
   sound.duck(true, 0.1);
   if (victory) sound.playVictory(); else sound.playDefeat();
   const endModal = document.getElementById('end-modal');
@@ -1164,10 +1256,22 @@ function animate(now) {
       if (effects[i].dead) effects.splice(i, 1);
     }
 
+    // Update allied troops (boosted during fever mode!)
+    const allyDt = fever ? simDt * 1.65 : simDt;
+    for (let i = allies.length - 1; i >= 0; i--) {
+      const a = allies[i];
+      a.setFever(fever);
+      a.update(allyDt, enemies);
+      if (a.dead) {
+        allies.splice(i, 1);
+        refreshCastlePanel();
+      }
+    }
+
     // Update enemies
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i];
-      e.update(simDt, enemies, towers);
+      e.update(simDt, enemies, towers, allies);
       if (e.dead) {
         if (e.reachedEnd) {
           state.lives = Math.max(0, state.lives - (e.lifeDamage || 1));

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>99乘法王國：3D 塔防大冒險</title>
-  <link rel="stylesheet" href="style.css?v=22" />
+  <link rel="stylesheet" href="style.css?v=23" />
   <script type="importmap">
     {
       "imports": {
@@ -56,6 +56,20 @@
       <button id="btn-upg-quiz" class="upg-btn quiz"><span data-icon="bulb"></span> 答題半價 (<span data-icon="coin"></span> 20)</button>
       <button id="btn-upg-sell" class="upg-btn sell"><span data-icon="tag"></span> 拆除 (+25)</button>
       <button id="btn-upg-close" class="upg-btn close"><span data-icon="x"></span></button>
+    </div>
+  </div>
+
+  <!-- Castle Troop Deploy Panel -->
+  <div id="castle-panel" class="upgrade-panel castle-panel hidden">
+    <div class="upgrade-info">
+      <span class="upg-title">🏰 城堡出兵</span>
+      <span id="castle-troop-count" class="upg-stats">場上 0 / 16</span>
+    </div>
+    <div class="upgrade-actions">
+      <button class="upg-btn troop-btn" data-troop="infantry" title="便宜耐打 · 攔截小怪守前線">🛡️ 步兵 (<span data-icon="coin"></span> 40)</button>
+      <button class="upg-btn troop-btn" data-troop="archer" title="遠程射擊 · 後排安全輸出">🏹 弓兵 (<span data-icon="coin"></span> 65)</button>
+      <button class="upg-btn troop-btn" data-troop="knight" title="高血高攻 · 強力反推與抗 Boss">👑 騎士 (<span data-icon="coin"></span> 120)</button>
+      <button id="btn-castle-close" class="upg-btn close"><span data-icon="x"></span></button>
     </div>
   </div>
 
@@ -271,6 +285,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=6"></script>
+  <script type="module" src="js/main.js?v=9"></script>
 </body>
 </html>
